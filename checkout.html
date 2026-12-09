@@ -76,6 +76,9 @@
     .header-steps .step-dot.active {
       background: var(--orange); border: 1.5px solid var(--orange); color: #fff;
     }
+    .header-steps .step-dot:not(.done):not(.active) {
+      border: 1.5px solid rgba(255,255,255,0.1); color: rgba(255,255,255,0.2);
+    }
     .header-steps .step-line { width: 24px; height: 1px; background: var(--border); }
 
     /* ── LAYOUT ── */
@@ -378,6 +381,43 @@
     }
     .discount-row.visible { display: flex; }
 
+    /* ── 2-STEP FLOW ── */
+    [hidden] { display: none !important; }
+    .next-step-note {
+      text-align: center; margin-top: 12px;
+      font-size: 0.8rem; color: rgba(255,255,255,0.4);
+    }
+    .sending-to {
+      display: flex; align-items: center; justify-content: space-between; gap: 12px;
+      font-size: 0.85rem; color: rgba(255,255,255,0.5); margin-bottom: 14px;
+    }
+    .sending-to strong { color: var(--white); font-weight: 600; word-break: break-all; }
+    .link-btn {
+      background: none; border: none; padding: 0; cursor: pointer;
+      font-family: 'DM Sans', sans-serif; font-size: 0.85rem; font-weight: 600;
+      color: var(--orange); text-decoration: underline; text-underline-offset: 3px;
+    }
+    .promo-toggle { display: block; margin: 4px 0 16px; }
+    #promo-box { margin-bottom: 4px; }
+    #express-wrap { margin: 4px 0 18px; }
+    .or-divider {
+      display: flex; align-items: center; gap: 12px; margin-top: 18px;
+      font-size: 0.8rem; color: rgba(255,255,255,0.4);
+    }
+    .or-divider::before, .or-divider::after {
+      content: ''; flex: 1; height: 1px; background: var(--border);
+    }
+    .one-time-note {
+      text-align: center; font-size: 0.8rem; color: rgba(255,255,255,0.4);
+      line-height: 1.5;
+    }
+    #step1-error, #payment-error {
+      display: none; margin-top: 12px;
+      padding: 12px 16px; border-radius: 6px;
+      background: rgba(239,68,68,0.1); border: 1px solid rgba(239,68,68,0.3);
+      font-size: 0.88rem; color: #fca5a5; line-height: 1.5;
+    }
+
     /* Error message */
     #payment-error {
       display: none; margin-top: 12px;
@@ -494,12 +534,12 @@
 
   <div class="header-steps">
     <div class="step">
-      <div class="step-dot done">1</div>
+      <div class="step-dot active" id="hdr-step-1">1</div>
       <span>Details</span>
     </div>
     <div class="step-line"></div>
     <div class="step">
-      <div class="step-dot active">2</div>
+      <div class="step-dot" id="hdr-step-2">2</div>
       <span>Checkout</span>
     </div>
     <div class="step-line"></div>
@@ -588,125 +628,151 @@
 
   <!-- RIGHT: CHECKOUT FORM -->
   <div class="form-col">
-    <h1 class="form-heading">Complete Your <span>Order</span></h1>
-    <p class="form-subheading">As soon as you&rsquo;re done purchasing, you&rsquo;ll get instant access to your course.</p>
-    <img src="6 wk DU Fix.png" alt="6-Week Double Under Fix" class="product-img-mobile" style="width:100%;max-height:200px;object-fit:cover;border-radius:10px;margin-bottom:20px;" />
 
-    <!-- Loading state -->
-    <div id="form-loading">
-      <div class="loading-spinner"></div>
-      Preparing secure checkout&hellip;
-    </div>
+    <!-- ── STEP 1: NAME + EMAIL ── -->
+    <div id="step-1">
+      <h1 class="form-heading">Where should we send <span>your course?</span></h1>
+      <p class="form-subheading">As soon as you&rsquo;re done purchasing, you&rsquo;ll get instant access to your course.</p>
+      <img src="6 wk DU Fix.png" alt="6-Week Double Under Fix" class="product-img-mobile" style="width:100%;max-height:200px;object-fit:cover;border-radius:10px;margin-bottom:20px;" />
 
-    <!-- The form (hidden until PI is ready) -->
-    <form id="checkout-form" novalidate>
-
-      <div class="form-row">
+      <form id="step1-form" novalidate>
         <div class="form-group">
           <label for="first-name">First Name</label>
-          <input type="text" id="first-name" name="firstName" placeholder="Spencer" autocomplete="given-name" required />
+          <input type="text" id="first-name" name="firstName" placeholder="Your first name" autocomplete="given-name" required />
         </div>
         <div class="form-group">
-          <label for="last-name">Last Name</label>
-          <input type="text" id="last-name" name="lastName" placeholder="Johnson" autocomplete="family-name" required />
+          <label for="email">Email (your login goes here)</label>
+          <input type="email" id="email" name="email" placeholder="you@example.com" autocomplete="email" required />
         </div>
-      </div>
+        <button type="submit" class="pay-btn" id="continue-btn">
+          <span class="btn-text">Continue to Payment</span>
+          <svg class="btn-lock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 5l7 7-7 7"/></svg>
+        </button>
+        <div id="step1-error" class="form-error"></div>
+        <p class="next-step-note">Next step: Apple Pay, Google Pay or card</p>
+      </form>
 
-      <div class="form-group">
-        <label for="email">Email Address</label>
-        <input type="email" id="email" name="email" placeholder="you@example.com" autocomplete="email" required />
-      </div>
-
-      <!-- Promo Code -->
-      <div class="promo-row">
-        <input type="text" id="promo-input" placeholder="Promo code" autocomplete="off" />
-        <button type="button" class="promo-apply-btn" id="promo-apply-btn">Apply</button>
-      </div>
-      <div id="promo-feedback"></div>
-
-      <!-- Stripe Payment Element -->
-      <div class="form-group" id="card-details-group">
-        <label>Card Details</label>
-        <div class="stripe-element-wrap" id="stripe-element-wrap">
-          <div id="payment-element"></div>
-        </div>
-      </div>
-      </div>
-
-      <!-- ── ORDER BUMPS ── -->
-      <div class="bumps-section">
-        <span class="bumps-label">Commonly added with this course</span>
-
-        <!-- OB1: Spring Loaded -->
-        <div class="bump-item" id="bump-spring-wrap">
-          <label>
-            <input type="checkbox" id="bump-spring" />
-            <div class="bump-checkbox">
-              <svg viewBox="0 0 11 9" fill="none"><path d="M1 4.5L4 7.5L10 1" stroke="white" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
-            </div>
-            <div class="bump-content">
-              <div class="bump-top">
-                <span class="bump-tag-pill">Spring Loaded</span>
-                <span class="bump-add-price">+ $27</span>
-              </div>
-              <strong>Build the jump height that makes DUs easier</strong>
-              <p>4-week plyometric program that increases your vertical and saves energy every rep — pairs directly with the DU Fix progression.</p>
-            </div>
-          </label>
-        </div>
-
-        <!-- OB2: DU Progression Tracker -->
-        <div class="bump-item" id="bump-tracker-wrap">
-          <label>
-            <input type="checkbox" id="bump-tracker" />
-            <div class="bump-checkbox">
-              <svg viewBox="0 0 11 9" fill="none"><path d="M1 4.5L4 7.5L10 1" stroke="white" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
-            </div>
-            <div class="bump-content">
-              <div class="bump-top">
-                <span class="bump-tag-pill">DU Progression Tracker</span>
-                <span class="bump-add-price">+ $7</span>
-              </div>
-              <strong>Printable week-by-week tracking sheet</strong>
-              <p>Log your sets, hit your benchmarks, and stay accountable through the full program — print once, use all 6 weeks.</p>
-            </div>
-          </label>
-        </div>
-      </div>
-
-      <!-- Discount row (shown when promo applied) -->
-      <div class="discount-row" id="discount-row">
-        <span>🎉 Promo applied</span>
-        <span id="discount-amount" style="font-weight:600;"></span>
-      </div>
-
-      <!-- Total -->
-      <div class="total-row">
-        <span class="total-label">Total Today</span>
-        <span class="total-amount" id="total-display">$37</span>
-      </div>
-
-      <!-- Guarantee -->
-      <p class="guarantee-line">
+      <p class="guarantee-line" style="margin-top:18px;">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><polyline points="9 12 11 14 15 10"/></svg>
         7-Day Money-Back Guarantee
       </p>
+    </div>
 
-      <!-- Pay button -->
-      <button type="submit" class="pay-btn" id="pay-btn">
-        <svg class="btn-lock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
-        <span class="btn-text" id="btn-text">Complete Purchase &mdash; $37</span>
-        <div class="spinner"></div>
-      </button>
+    <!-- ── STEP 2: BUMPS + PAYMENT ── -->
+    <div id="step-2" hidden>
+      <div class="sending-to">
+        <span>Sending access to <strong id="sending-email"></strong></span>
+        <button type="button" class="link-btn" id="edit-email-btn">Edit</button>
+      </div>
+      <h1 class="form-heading">Complete Your <span>Order</span></h1>
 
-      <div id="payment-error"></div>
+      <!-- Loading state -->
+      <div id="form-loading">
+        <div class="loading-spinner"></div>
+        Preparing secure checkout&hellip;
+      </div>
 
-      <p class="security-line">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
-        Secured by Stripe &bull; 256-bit TLS encryption &bull; PCI compliant
-      </p>
+      <form id="checkout-form" novalidate>
 
-    </form>
+        <!-- ── ORDER BUMPS (before the wallet button: Apple Pay charges the total shown when tapped) ── -->
+        <div class="bumps-section">
+          <span class="bumps-label">Commonly added with this course</span>
+
+          <!-- OB1: Spring Loaded -->
+          <div class="bump-item" id="bump-spring-wrap">
+            <label>
+              <input type="checkbox" id="bump-spring" />
+              <div class="bump-checkbox">
+                <svg viewBox="0 0 11 9" fill="none"><path d="M1 4.5L4 7.5L10 1" stroke="white" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              </div>
+              <div class="bump-content">
+                <div class="bump-top">
+                  <span class="bump-tag-pill">Spring Loaded</span>
+                  <span class="bump-add-price">+ $27</span>
+                </div>
+                <strong>Build the jump height that makes DUs easier</strong>
+                <p>4-week plyometric program that increases your vertical and saves energy every rep — pairs directly with the DU Fix progression.</p>
+              </div>
+            </label>
+          </div>
+
+          <!-- OB2: DU Progression Tracker -->
+          <div class="bump-item" id="bump-tracker-wrap">
+            <label>
+              <input type="checkbox" id="bump-tracker" />
+              <div class="bump-checkbox">
+                <svg viewBox="0 0 11 9" fill="none"><path d="M1 4.5L4 7.5L10 1" stroke="white" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              </div>
+              <div class="bump-content">
+                <div class="bump-top">
+                  <span class="bump-tag-pill">DU Progression Tracker</span>
+                  <span class="bump-add-price">+ $7</span>
+                </div>
+                <strong>Printable week-by-week tracking sheet</strong>
+                <p>Log your sets, hit your benchmarks, and stay accountable through the full program — print once, use all 6 weeks.</p>
+              </div>
+            </label>
+          </div>
+        </div>
+
+        <!-- Discount row (shown when promo applied) -->
+        <div class="discount-row" id="discount-row">
+          <span>🎉 Promo applied</span>
+          <span id="discount-amount" style="font-weight:600;"></span>
+        </div>
+
+        <!-- Total -->
+        <div class="total-row">
+          <span class="total-label">Total Today</span>
+          <span class="total-amount" id="total-display">$37</span>
+        </div>
+
+        <!-- 1-tap Apple Pay / Google Pay (hidden if the device has neither) -->
+        <div id="express-wrap">
+          <div id="express-checkout-element"></div>
+          <div class="or-divider" id="or-divider" hidden><span>or pay with card</span></div>
+        </div>
+
+        <!-- Stripe Payment Element -->
+        <div class="form-group" id="card-details-group">
+          <div class="stripe-element-wrap" id="stripe-element-wrap">
+            <div id="payment-element"></div>
+          </div>
+        </div>
+
+        <!-- Promo Code (behind a link) -->
+        <button type="button" class="link-btn promo-toggle" id="promo-toggle">Have a promo code?</button>
+        <div id="promo-box" hidden>
+          <div class="promo-row">
+            <input type="text" id="promo-input" placeholder="Promo code" autocomplete="off" />
+            <button type="button" class="promo-apply-btn" id="promo-apply-btn">Apply</button>
+          </div>
+          <div id="promo-feedback"></div>
+        </div>
+
+        <!-- Pay button -->
+        <button type="submit" class="pay-btn" id="pay-btn">
+          <svg class="btn-lock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+          <span class="btn-text" id="btn-text">Complete Purchase &mdash; $37</span>
+          <div class="spinner"></div>
+        </button>
+
+        <div id="payment-error"></div>
+
+        <!-- Guarantee -->
+        <p class="guarantee-line" style="margin-top:16px;">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><polyline points="9 12 11 14 15 10"/></svg>
+          7-Day Money-Back Guarantee
+        </p>
+        <p class="one-time-note">One-time payment of <span id="one-time-total">$37</span>. Any offers on the next page are optional.</p>
+
+        <p class="security-line">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+          Secured by Stripe &bull; 256-bit TLS encryption &bull; PCI compliant
+        </p>
+
+      </form>
+    </div>
   </div>
 
 </main>
@@ -721,24 +787,43 @@
   // ── CONFIG ────────────────────────────────────────
   const PUBLISHABLE_KEY = 'pk_live_51NhXbFFO8DzdlvQ1Kfp8MaP6eakuukN61kjvZIunsQXYW7zetr7HRrBvP166ElVKdscDuGLLYpgzRTQPwErtYVuw00kkwUUuSp';
   const PRICES = { main: 37, springLoaded: 27, tracker: 7 };
+  const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
   const stripeLib = Stripe(PUBLISHABLE_KEY);
   let elements;
+  let expressCheckout;
   let addSpringLoaded = false;
   let addTracker      = false;
+  let firstName = '';
+  let email     = '';
 
   // ── DOM REFS ──────────────────────────────────────
+  const step1         = document.getElementById('step-1');
+  const step2         = document.getElementById('step-2');
+  const step1Form     = document.getElementById('step1-form');
+  const step1Error    = document.getElementById('step1-error');
+  const firstNameIn   = document.getElementById('first-name');
+  const emailIn       = document.getElementById('email');
+  const sendingEmail  = document.getElementById('sending-email');
+  const editEmailBtn  = document.getElementById('edit-email-btn');
+  const hdrStep1      = document.getElementById('hdr-step-1');
+  const hdrStep2      = document.getElementById('hdr-step-2');
   const formLoading   = document.getElementById('form-loading');
   const checkoutForm  = document.getElementById('checkout-form');
   const totalDisplay  = document.getElementById('total-display');
+  const oneTimeTotal  = document.getElementById('one-time-total');
   const btnText       = document.getElementById('btn-text');
   const payBtn        = document.getElementById('pay-btn');
   const errorDiv      = document.getElementById('payment-error');
+  const expressWrap   = document.getElementById('express-wrap');
+  const orDivider     = document.getElementById('or-divider');
   const bumpSpringWrap  = document.getElementById('bump-spring-wrap');
   const bumpTrackerWrap = document.getElementById('bump-tracker-wrap');
   const bumpSpring    = document.getElementById('bump-spring');
   const bumpTracker   = document.getElementById('bump-tracker');
   const summaryPrice  = document.getElementById('summary-price');
+  const promoToggle   = document.getElementById('promo-toggle');
+  const promoBox      = document.getElementById('promo-box');
   const promoInput    = document.getElementById('promo-input');
   const promoApplyBtn = document.getElementById('promo-apply-btn');
   const promoFeedback = document.getElementById('promo-feedback');
@@ -749,6 +834,8 @@
   // ── COUPON STATE ──────────────────────────────────
   let appliedCoupon = null; // { code, percentOff, amountOff }
   let isFreeOrder   = false;
+  let walletAvailable = false;
+  let walletChecked   = false;
 
   // ── HELPERS ───────────────────────────────────────
   function calcSubtotal() {
@@ -773,10 +860,13 @@
 
     totalDisplay.textContent = isFreeOrder ? 'FREE' : `$${total}`;
     summaryPrice.textContent = isFreeOrder ? 'FREE' : `$${total}`;
+    oneTimeTotal.textContent = isFreeOrder ? '$0' : `$${total}`;
     btnText.textContent      = isFreeOrder ? 'Complete Order — Free' : `Complete Purchase — $${total}`;
 
-    // Show/hide card details
+    // Show/hide card details and the 1-tap wallet button
     cardGroup.style.display = isFreeOrder ? 'none' : 'block';
+    expressWrap.hidden      = isFreeOrder || (walletChecked && !walletAvailable);
+    orDivider.hidden        = !walletAvailable;
 
     // Discount row
     if (appliedCoupon) {
@@ -788,7 +878,66 @@
     }
   }
 
+  function showError(msg) {
+    errorDiv.style.display = 'block';
+    errorDiv.textContent = msg;
+  }
+  function clearError() {
+    errorDiv.style.display = 'none';
+    errorDiv.textContent = '';
+  }
+  function resetPayBtn() {
+    payBtn.disabled = false;
+    payBtn.classList.remove('loading');
+  }
+  // Card validation errors render inside the Stripe iframe, well above the pay
+  // button — bring the card field into view so the user can see what's wrong.
+  function scrollToCardField() {
+    if (cardGroup && cardGroup.style.display !== 'none') {
+      cardGroup.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+  }
+
+  // ── STEP 1 → STEP 2 ───────────────────────────────
+  function showStep(n) {
+    step1.hidden = n !== 1;
+    step2.hidden = n !== 2;
+    hdrStep1.className = 'step-dot ' + (n === 1 ? 'active' : 'done');
+    hdrStep2.className = 'step-dot' + (n === 2 ? ' active' : '');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  step1Form.addEventListener('submit', (e) => {
+    e.preventDefault();
+    step1Error.style.display = 'none';
+
+    firstName = firstNameIn.value.trim();
+    email     = emailIn.value.trim();
+    if (!firstName) { step1Error.textContent = 'Please enter your first name.'; step1Error.style.display = 'block'; return; }
+    if (!email || !EMAIL_RE.test(email)) { step1Error.textContent = 'Please enter a valid email address.'; step1Error.style.display = 'block'; return; }
+
+    // Save the lead right away so people who leave on step 2 can get a follow-up email
+    fetch('/capture-lead', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, firstName }),
+      keepalive: true,
+    }).catch(() => {});
+
+    sendingEmail.textContent = email;
+    showStep(2);
+    mountPayments();
+  });
+
+  editEmailBtn.addEventListener('click', () => showStep(1));
+
   // ── PROMO CODE ────────────────────────────────────
+  promoToggle.addEventListener('click', () => {
+    promoToggle.hidden = true;
+    promoBox.hidden    = false;
+    promoInput.focus();
+  });
+
   promoApplyBtn.addEventListener('click', async () => {
     const code = promoInput.value.trim().toUpperCase();
     if (!code) return;
@@ -815,7 +964,7 @@
       promoApplyBtn.disabled      = true;
       promoApplyBtn.textContent   = 'Applied ✓';
 
-      updateUI();
+      syncBumps();
     } catch (err) {
       promoFeedback.textContent   = err.message || 'Invalid promo code.';
       promoFeedback.className     = 'error';
@@ -823,22 +972,6 @@
       promoApplyBtn.disabled      = false;
     }
   });
-
-  function showError(msg) {
-    errorDiv.style.display = 'block';
-    errorDiv.textContent = msg;
-  }
-  function clearError() {
-    errorDiv.style.display = 'none';
-    errorDiv.textContent = '';
-  }
-  // Card validation errors render inside the Stripe iframe, well above the pay
-  // button — bring the card field into view so the user can see what's wrong.
-  function scrollToCardField() {
-    if (cardGroup && cardGroup.style.display !== 'none') {
-      cardGroup.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    }
-  }
 
   // ── INIT ELEMENTS (deferred intent — no server call on load) ─────
   elements = stripeLib.elements({
@@ -876,19 +1009,87 @@
     },
   });
 
-  const paymentElement = elements.create('payment', {
-    layout: { type: 'accordion', defaultCollapsed: false, radios: false, spacedAccordionItems: false },
-  });
-  paymentElement.mount('#payment-element');
 
-  formLoading.style.display  = 'none';
-  checkoutForm.style.display = 'block';
+  expressCheckout = elements.create('expressCheckout', {
+    buttonType:   { applePay: 'buy', googlePay: 'buy' },
+    buttonTheme:  { applePay: 'white', googlePay: 'white' },
+    buttonHeight: 55,
+    paymentMethods: { applePay: 'always', googlePay: 'always', link: 'never', paypal: 'never', amazonPay: 'never', klarna: 'never' },
+    layout: { maxColumns: 1, maxRows: 2, overflow: 'auto' },
+  });
+
+  expressCheckout.on('ready', ({ availablePaymentMethods }) => {
+    walletChecked   = true;
+    walletAvailable = !!availablePaymentMethods &&
+      Object.values(availablePaymentMethods).some(Boolean);
+    updateUI();
+  });
+
+  // Line items shown on the Apple Pay / Google Pay sheet — must add up to the amount
+  function walletLineItems() {
+    const items = [{ name: '6-Week Double Under Fix', amount: PRICES.main * 100 }];
+    if (addSpringLoaded) items.push({ name: 'Spring Loaded', amount: PRICES.springLoaded * 100 });
+    if (addTracker)      items.push({ name: 'DU Progression Tracker', amount: PRICES.tracker * 100 });
+    return items;
+  }
+
+  expressCheckout.on('click', (event) => {
+    clearError();
+    // Itemize the sheet only when it adds up exactly (no promo discount applied)
+    event.resolve(appliedCoupon ? {} : { lineItems: walletLineItems() });
+  });
+
+  expressCheckout.on('confirm', async (event) => {
+    clearError();
+    const { error: submitError } = await elements.submit();
+    if (submitError) {
+      showError(submitError.message);
+      event.paymentFailed({ reason: 'fail' });
+      return;
+    }
+
+    const walletName = (event.billingDetails && event.billingDetails.name) || firstName;
+    const { confirmationToken, error: tokenError } = await stripeLib.createConfirmationToken({
+      elements,
+      params: {
+        payment_method_data: { billing_details: { name: walletName, email } },
+        setup_future_usage: 'off_session',
+      },
+    });
+    if (tokenError) {
+      showError(tokenError.message);
+      event.paymentFailed({ reason: 'fail' });
+      return;
+    }
+
+    const ok = await completePaidOrder(confirmationToken.id, walletName);
+    if (!ok) event.paymentFailed({ reason: 'fail' });
+  });
+
+  // Mount the Stripe fields the first time step 2 opens (they size wrong inside a hidden section)
+  let paymentsMounted = false;
+  function mountPayments() {
+    if (paymentsMounted) return;
+    paymentsMounted = true;
+    formLoading.style.display  = 'none';
+    checkoutForm.style.display = 'block';
+    // Apple Pay / Google Pay live in the 1-tap button above, so keep them out of the card form.
+    // Prefill the step-1 email so Stripe's optional "save my info" box doesn't ask for it again.
+    const paymentElement = elements.create('payment', {
+      layout:  { type: 'accordion', defaultCollapsed: false, radios: false, spacedAccordionItems: false },
+      wallets: { applePay: 'never', googlePay: 'never' },
+      defaultValues: { billingDetails: { name: firstName, email } },
+    });
+    paymentElement.mount('#payment-element');
+    expressCheckout.mount('#express-checkout-element');
+  }
 
   // ── SYNC BUMP AMOUNT (no PI yet — update Elements amount locally) ──
   async function syncBumps() {
     totalDisplay.classList.add('updating');
     try {
-      await elements.update({ amount: calcTotal() * 100 });
+      const total = calcTotal();
+      if (total > 0) await elements.update({ amount: total * 100 });
     } catch (err) {
       console.error('Bump sync error:', err.message);
     } finally {
@@ -916,107 +1117,27 @@
   bumpSpring.addEventListener('click',  e => e.stopPropagation());
   bumpTracker.addEventListener('click', e => e.stopPropagation());
 
-  // ── FORM SUBMIT ───────────────────────────────────
-  checkoutForm.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    clearError();
-
-    const firstName = document.getElementById('first-name').value.trim();
-    const lastName  = document.getElementById('last-name').value.trim();
-    const email     = document.getElementById('email').value.trim();
-
-    if (!firstName || !lastName) { showError('Please enter your first and last name.'); return; }
-    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { showError('Please enter a valid email address.'); return; }
-
-    payBtn.disabled = true;
-    payBtn.classList.add('loading');
-
+  // ── PAID ORDER: create+confirm PI on server, then on to the upsells ──
+  // Shared by the card form and the 1-tap wallet button. Returns false on failure.
+  async function completePaidOrder(confirmationTokenId, name) {
     try {
-      if (isFreeOrder) {
-        // Skip Stripe payment — go straight to confirm-purchase
-        let customerId = null, paymentMethodId = null, cpTrackerUrl = null;
-        try {
-          const cpRes = await fetch('/confirm-purchase', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              paymentIntentId: null,
-              email,
-              name: `${firstName} ${lastName}`,
-              addTracker,
-              addSpringLoaded,
-              freeOrder: true,
-            }),
-          });
-          const cpData = await cpRes.json();
-          if (!cpData.error) {
-            customerId      = cpData.customerId;
-            paymentMethodId = cpData.paymentMethodId;
-            cpTrackerUrl    = cpData.trackerUrl;
-          }
-        } catch (_) {}
-
-        sessionStorage.setItem('du_purchase', JSON.stringify({
-          email,
-          name: `${firstName} ${lastName}`,
-          paymentIntentId: null,
-          customerId,
-          paymentMethodId,
-          addSpringLoaded,
-          addTracker,
-          trackerUrl: cpTrackerUrl,
-        }));
-        window.location.href = '/upsell-1';
-        return;
-      }
-
-      // ── PAID ORDER: create confirmation token then create+confirm PI on server ──
-      const { error: submitError } = await elements.submit();
-      if (submitError) {
-        showError(submitError.message);
-        scrollToCardField();
-        payBtn.disabled = false;
-        payBtn.classList.remove('loading');
-        return;
-      }
-
-      const { confirmationToken, error: tokenError } = await stripeLib.createConfirmationToken({
-        elements,
-        params: {
-          payment_method_data: {
-            billing_details: { name: `${firstName} ${lastName}`, email },
-          },
-          setup_future_usage: 'off_session',
-        },
-      });
-
-      if (tokenError) {
-        showError(tokenError.message);
-        scrollToCardField();
-        payBtn.disabled = false;
-        payBtn.classList.remove('loading');
-        return;
-      }
-
       const ccRes  = await fetch('/create-and-confirm', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          confirmationToken: confirmationToken.id,
+          confirmationToken: confirmationTokenId,
           addSpringLoaded,
           addTracker,
           couponCode: appliedCoupon ? appliedCoupon.code : null,
           email,
-          name: `${firstName} ${lastName}`,
+          name,
         }),
       });
       const ccData = await ccRes.json();
 
       if (ccData.error) {
         showError(ccData.error);
-        payBtn.disabled = false;
-        payBtn.classList.remove('loading');
-        return;
+        return false;
       }
 
       // Handle 3D Secure / additional authentication
@@ -1024,9 +1145,7 @@
         const { error: actionError } = await stripeLib.handleNextAction({ clientSecret: ccData.clientSecret });
         if (actionError) {
           showError(actionError.message);
-          payBtn.disabled = false;
-          payBtn.classList.remove('loading');
-          return;
+          return false;
         }
         // After 3DS, run confirm-purchase to attach PM and trigger Circle/Mailchimp
         try {
@@ -1036,7 +1155,7 @@
             body: JSON.stringify({
               paymentIntentId: ccData.paymentIntentId,
               email,
-              name: `${firstName} ${lastName}`,
+              name,
               addTracker,
               addSpringLoaded,
             }),
@@ -1053,7 +1172,7 @@
       // Store purchase info for upsell pages
       sessionStorage.setItem('du_purchase', JSON.stringify({
         email,
-        name: `${firstName} ${lastName}`,
+        name,
         paymentIntentId: ccData.paymentIntentId,
         customerId:      ccData.customerId,
         paymentMethodId: ccData.paymentMethodId,
@@ -1062,10 +1181,92 @@
         trackerUrl: ccData.trackerUrl || null,
       }));
       window.location.href = '/upsell-1';
+      return true;
     } catch (err) {
       showError('Something went wrong. Please try again.');
-      payBtn.disabled = false;
-      payBtn.classList.remove('loading');
+      return false;
+    }
+  }
+
+  // ── CARD FORM SUBMIT ──────────────────────────────
+  checkoutForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    clearError();
+
+    if (!firstName || !EMAIL_RE.test(email)) { showStep(1); return; }
+
+    payBtn.disabled = true;
+    payBtn.classList.add('loading');
+
+    try {
+      if (isFreeOrder) {
+        // Skip Stripe payment — go straight to confirm-purchase
+        let customerId = null, paymentMethodId = null, cpTrackerUrl = null;
+        try {
+          const cpRes = await fetch('/confirm-purchase', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              paymentIntentId: null,
+              email,
+              name: firstName,
+              addTracker,
+              addSpringLoaded,
+              freeOrder: true,
+            }),
+          });
+          const cpData = await cpRes.json();
+          if (!cpData.error) {
+            customerId      = cpData.customerId;
+            paymentMethodId = cpData.paymentMethodId;
+            cpTrackerUrl    = cpData.trackerUrl;
+          }
+        } catch (_) {}
+
+        sessionStorage.setItem('du_purchase', JSON.stringify({
+          email,
+          name: firstName,
+          paymentIntentId: null,
+          customerId,
+          paymentMethodId,
+          addSpringLoaded,
+          addTracker,
+          trackerUrl: cpTrackerUrl,
+        }));
+        window.location.href = '/upsell-1';
+        return;
+      }
+
+      const { error: submitError } = await elements.submit();
+      if (submitError) {
+        showError(submitError.message);
+        scrollToCardField();
+        resetPayBtn();
+        return;
+      }
+
+      const { confirmationToken, error: tokenError } = await stripeLib.createConfirmationToken({
+        elements,
+        params: {
+          payment_method_data: {
+            billing_details: { name: firstName, email },
+          },
+          setup_future_usage: 'off_session',
+        },
+      });
+
+      if (tokenError) {
+        showError(tokenError.message);
+        scrollToCardField();
+        resetPayBtn();
+        return;
+      }
+
+      const ok = await completePaidOrder(confirmationToken.id, firstName);
+      if (!ok) resetPayBtn();
+    } catch (err) {
+      showError('Something went wrong. Please try again.');
+      resetPayBtn();
     }
   });
 

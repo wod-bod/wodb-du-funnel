@@ -393,6 +393,20 @@ app.get('/config', (_req, res) => {
   });
 });
 
+// Checkout step 1 — save the email before payment so abandoned checkouts can get a follow-up email
+app.post('/capture-lead', async (req, res) => {
+  const { email, firstName } = req.body || {};
+  const norm = email ? String(email).trim().toLowerCase() : '';
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(norm)) return res.status(400).json({ error: 'Valid email required' });
+
+  const merge = {};
+  if (firstName) merge.FNAME = String(firstName).trim().slice(0, 50);
+  mailchimpTag(norm, ['DU Checkout Started'], merge).catch(err =>
+    console.error('Mailchimp lead error:', err.message)
+  );
+  res.json({ ok: true });
+});
+
 // Create a new PaymentIntent
 app.post('/create-payment-intent', async (req, res) => {
   try {
