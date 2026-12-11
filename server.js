@@ -551,10 +551,105 @@ app.post('/apply-coupon', async (req, res) => {
   }
 });
 
+// ── MAIN ORDER: duplicate-charge guard ───────────────
+// A buyer whose page lost the server's reply (slow network, an in-app browser
+// reloading during Google/Apple Pay) can pay again with a fresh wallet token.
+// Before charging, look for a main-course payment already made for this order
+// (same order key) or, as a backstop, the same amount for the same customer in
+// the last few minutes, and hand that one back instead of charging twice.
+const MAIN_PRODUCT        = '6-Week Double Under Fix';
+const DUPLICATE_WINDOW_S  = 10 * 60;
+const inFlightOrders      = new Map(); // customer id → Promise, serialises concurrent attempts
+
+async function findRecentMainPayment(customerId, { orderKey, amount }) {
+  const since = Math.floor(Date.now() / 1000) - DUPLICATE_WINDOW_S;
+  const recent = await stripe.paymentIntents.list({ customer: customerId, created: { gte: since }, limit: 20 });
+  return recent.data.find(pi =>
+    (pi.status === 'succeeded' || pi.status === 'processing') &&
+    pi.metadata && pi.metadata.product === MAIN_PRODUCT &&
+    ((orderKey && pi.metadata.order_key === orderKey) || (amount != null && pi.amount === amount))
+  ) || null;
+}
+
+function trackerUrlFor(email) {
+  const norm  = String(email).trim().toLowerCase();
+  const token = crypto.createHmac('sha256', process.env.TRACKER_TOKEN_SECRET || 'dev')
+    .update(norm).digest('hex').slice(0, 16);
+  return `https://dutracker.wodbodmethod.com/?u=${token}`;
+}
+
+// Everything after Stripe says "paid". Never throws: the money has moved, so the
+// buyer must always be sent on to the upsells, whatever fails here.
+async function finishMainOrder(pi, customer, { email, name, addSpringLoaded, addTracker, addDiagnostic, grant }) {
+  // Use pi.customer as the authoritative customer — this is who Stripe actually charged
+  const authorizedCustomerId = pi.customer || customer.id;
+  const pmId    = pi.payment_method;
+  let pmIdToUse = pmId;
+  const trackerUrl = addTracker && email ? trackerUrlFor(email) : null;
+
+  try {
+    console.log(`  create-and-confirm: customer.id=${customer.id} pi.customer=${pi.customer} authorizedCustomerId=${authorizedCustomerId} pm=${pmId}`);
+    if (pmId) {
+      // When a PI confirms with customer:, Stripe auto-attaches the PM. Check that first
+      // before attempting a manual attach (which would throw if already attached).
+      const pm = await stripe.paymentMethods.retrieve(pmId);
+      if (pm.customer === authorizedCustomerId) {
+        await stripe.customers.update(authorizedCustomerId, { invoice_settings: { default_payment_method: pmId } });
+        console.log(`  PM auto-attached by Stripe, set as default: ${pmId} → ${authorizedCustomerId}`);
+      } else {
+        try {
+          await stripe.paymentMethods.attach(pmId, { customer: authorizedCustomerId });
+          await stripe.customers.update(authorizedCustomerId, { invoice_settings: { default_payment_method: pmId } });
+          console.log(`  PM manually attached + set default: ${pmId} → ${authorizedCustomerId}`);
+        } catch (err) {
+          console.warn(`  PM attach failed (${err.message}) — scanning all PMs on customer`);
+          // List all types (card, link, etc.) — prior fallback only checked 'card'
+          const methods = await stripe.paymentMethods.list({ customer: authorizedCustomerId });
+          console.log(`  fallback PM scan: found ${methods.data.length} PM(s) on ${authorizedCustomerId}`);
+          if (methods.data.length > 0) pmIdToUse = methods.data[0].id;
+        }
+      }
+    }
+  } catch (err) {
+    console.error(`  finishMainOrder: saving the card for upsells failed on ${pi.id} (payment is fine): ${err.message}`);
+  }
+  console.log(`  create-and-confirm: returning customerId=${authorizedCustomerId} paymentMethodId=${pmIdToUse}`);
+
+  // Course access + tags (skipped when handing back an order that was already granted)
+  if (email && grant) {
+    circleAddToSpaces(email, DU_FIX_SPACE_IDS).catch(err =>
+      console.error('Circle DU Fix access error:', err.message)
+    );
+    circleAddTag(email, 212305).catch(err =>  // 212305 = "6-Wk DU Fix Purchased"
+      console.error('Circle tag error:', err.message)
+    );
+
+    const mcTags  = ['Purchased DU Masterclass'];
+    const mcMerge = {};
+    if (addSpringLoaded)  { mcTags.push('spring-loaded'); mcMerge.BOUGHT_SL = 'yes'; }
+    if (addTracker)       { mcTags.push('du-tracker');   mcMerge.TRACKER   = 'yes'; }
+    if (addTracker && trackerUrl) { mcMerge.TRACK_URL = trackerUrl; }
+    if (addDiagnostic)    { mcTags.push('du-diagnostic'); mcMerge.DIAG = 'yes'; mcMerge.DIAG_URL = 'https://dudiagnostic.wodbodmethod.com?email=' + encodeURIComponent(email); }
+    mailchimpTag(email, mcTags, mcMerge).catch(err =>
+      console.error('Mailchimp tag error:', err.message)
+    );
+  }
+
+  return {
+    success:         true,
+    paymentIntentId: pi.id,
+    amount:          pi.amount,
+    customerId:      authorizedCustomerId,
+    paymentMethodId: pmIdToUse,
+    trackerUrl,
+  };
+}
+
 // Create + confirm PaymentIntent atomically (deferred intent flow from checkout)
 app.post('/create-and-confirm', async (req, res) => {
+  let charged = null; // set once Stripe has taken the money
   try {
-    const { confirmationToken, addSpringLoaded = false, addTracker = false, addDiagnostic = false, couponCode, email, name } = req.body;
+    const { confirmationToken, addSpringLoaded = false, addTracker = false, addDiagnostic = false, couponCode, email, name, orderKey } = req.body;
     if (!confirmationToken) throw new Error('confirmationToken required');
 
     let amount = calcAmount({ addSpringLoaded, addTracker });
@@ -575,94 +670,85 @@ app.post('/create-and-confirm', async (req, res) => {
     const existing  = normEmail ? await stripe.customers.list({ email: normEmail, limit: 1 }) : { data: [] };
     let customer    = existing.data[0] || await stripe.customers.create({ email: normEmail || undefined, name: name || undefined });
 
-    const pi = await stripe.paymentIntents.create({
-      amount,
-      currency:                  'usd',
-      confirm:                   true,
-      confirmation_token:        confirmationToken,
-      customer:                  customer.id,
-      automatic_payment_methods: { enabled: true, allow_redirects: 'never' },
-      return_url:                'https://dufix.wodbodmethod.com/thank-you',
-      receipt_email:             email || undefined,
-      description:               buildDescription({ addSpringLoaded, addTracker }),
-      metadata: {
-        product:         '6-Week Double Under Fix',
-        addSpringLoaded: String(addSpringLoaded),
-        addTracker:      String(addTracker),
-      },
-    });
-
-    // 3D Secure or other next-action required — client handles it, then calls /confirm-purchase
-    if (pi.status === 'requires_action') {
-      return res.json({ requiresAction: true, clientSecret: pi.client_secret, paymentIntentId: pi.id });
-    }
-
-    if (pi.status !== 'succeeded') {
-      throw new Error(`Unexpected payment status: ${pi.status}`);
-    }
-
-    // Use pi.customer as the authoritative customer — this is who Stripe actually charged
-    const authorizedCustomerId = pi.customer || customer.id;
-    const pmId    = pi.payment_method;
-    let pmIdToUse = pmId;
-    console.log(`  create-and-confirm: customer.id=${customer.id} pi.customer=${pi.customer} authorizedCustomerId=${authorizedCustomerId} pm=${pmId}`);
-    if (pmId) {
-      // When a PI confirms with customer:, Stripe auto-attaches the PM. Check that first
-      // before attempting a manual attach (which would throw if already attached).
-      const pm = await stripe.paymentMethods.retrieve(pmId);
-      if (pm.customer === authorizedCustomerId) {
-        await stripe.customers.update(authorizedCustomerId, { invoice_settings: { default_payment_method: pmId } });
-        console.log(`  PM auto-attached by Stripe, set as default: ${pmId} → ${authorizedCustomerId}`);
-      } else {
-        try {
-          await stripe.paymentMethods.attach(pmId, { customer: authorizedCustomerId });
-          await stripe.customers.update(authorizedCustomerId, { invoice_settings: { default_payment_method: pmId } });
-          console.log(`  PM manually attached + set default: ${pmId} → ${authorizedCustomerId}`);
-        } catch (err) {
-          console.warn(`  PM attach failed (${err.message}) — scanning all PMs on customer`);
-          try {
-            // List all types (card, link, etc.) — prior fallback only checked 'card'
-            const methods = await stripe.paymentMethods.list({ customer: authorizedCustomerId });
-            console.log(`  fallback PM scan: found ${methods.data.length} PM(s) on ${authorizedCustomerId}`);
-            if (methods.data.length > 0) pmIdToUse = methods.data[0].id;
-          } catch (_) {}
-        }
+    // One attempt at a time per customer, so two taps can't both pass the duplicate check
+    const prev = inFlightOrders.get(customer.id);
+    if (prev) await prev.catch(() => {});
+    let release;
+    const gate = new Promise(r => { release = r; });
+    inFlightOrders.set(customer.id, gate);
+    try {
+      const already = await findRecentMainPayment(customer.id, { orderKey, amount });
+      if (already) {
+        console.warn(`  create-and-confirm: DUPLICATE blocked for ${customer.id} — returning existing ${already.id} (order_key=${orderKey || 'none'})`);
+        charged = already;
+        const out = await finishMainOrder(already, customer, { email, name, addSpringLoaded, addTracker, addDiagnostic, grant: false });
+        return res.json({ ...out, duplicate: true });
       }
+
+      const pi = await stripe.paymentIntents.create({
+        amount,
+        currency:                  'usd',
+        confirm:                   true,
+        confirmation_token:        confirmationToken,
+        customer:                  customer.id,
+        automatic_payment_methods: { enabled: true, allow_redirects: 'never' },
+        return_url:                'https://dufix.wodbodmethod.com/thank-you',
+        receipt_email:             email || undefined,
+        description:               buildDescription({ addSpringLoaded, addTracker }),
+        metadata: {
+          product:         MAIN_PRODUCT,
+          addSpringLoaded: String(addSpringLoaded),
+          addTracker:      String(addTracker),
+          order_key:       orderKey ? String(orderKey).slice(0, 64) : '',
+        },
+      });
+
+      // 3D Secure or other next-action required — client handles it, then calls /confirm-purchase
+      if (pi.status === 'requires_action') {
+        return res.json({ requiresAction: true, clientSecret: pi.client_secret, paymentIntentId: pi.id });
+      }
+
+      if (pi.status !== 'succeeded' && pi.status !== 'processing') {
+        throw new Error(`Unexpected payment status: ${pi.status}`);
+      }
+
+      charged = pi;
+      const out = await finishMainOrder(pi, customer, { email, name, addSpringLoaded, addTracker, addDiagnostic, grant: true });
+      return res.json(out);
+    } finally {
+      if (inFlightOrders.get(customer.id) === gate) inFlightOrders.delete(customer.id);
+      release();
     }
-    console.log(`  create-and-confirm: returning customerId=${authorizedCustomerId} paymentMethodId=${pmIdToUse}`);
-
-    let trackerUrl = null;
-    if (addTracker && email) {
-      const norm  = String(email).trim().toLowerCase();
-      const token = crypto.createHmac('sha256', process.env.TRACKER_TOKEN_SECRET || 'dev')
-        .update(norm).digest('hex').slice(0, 16);
-      trackerUrl = `https://dutracker.wodbodmethod.com/?u=${token}`;
-    }
-
-    if (email) {
-      const firstName = (name || '').split(' ')[0] || '';
-      circleAddToSpaces(email, DU_FIX_SPACE_IDS).catch(err =>
-        console.error('Circle DU Fix access error:', err.message)
-      );
-      circleAddTag(email, 212305).catch(err =>  // 212305 = "6-Wk DU Fix Purchased"
-        console.error('Circle tag error:', err.message)
-      );
-
-      const mcTags  = ['Purchased DU Masterclass'];
-      const mcMerge = {};
-      if (addSpringLoaded)  { mcTags.push('spring-loaded'); mcMerge.BOUGHT_SL = 'yes'; }
-      if (addTracker)       { mcTags.push('du-tracker');   mcMerge.TRACKER   = 'yes'; }
-      if (addTracker && trackerUrl) { mcMerge.TRACK_URL = trackerUrl; }
-      if (addDiagnostic)    { mcTags.push('du-diagnostic'); mcMerge.DIAG = 'yes'; mcMerge.DIAG_URL = 'https://dudiagnostic.wodbodmethod.com?email=' + encodeURIComponent(email); }
-      mailchimpTag(email, mcTags, mcMerge).catch(err =>
-        console.error('Mailchimp tag error:', err.message)
-      );
-    }
-
-    res.json({ success: true, paymentIntentId: pi.id, customerId: authorizedCustomerId, paymentMethodId: pmIdToUse, trackerUrl });
   } catch (err) {
     console.error('create-and-confirm error:', err.message);
+    // Never tell the page "failed" once the card was charged
+    if (charged) return res.json({ success: true, paymentIntentId: charged.id, amount: charged.amount });
     res.status(400).json({ error: err.message });
+  }
+});
+
+// Checkout lost the server's reply? Ask whether this order was actually paid
+// before telling the buyer anything, so they are never invited to pay twice.
+app.post('/order-status', async (req, res) => {
+  try {
+    const { email, orderKey } = req.body || {};
+    const normEmail = email ? String(email).trim().toLowerCase() : '';
+    if (!normEmail || !orderKey) return res.status(400).json({ error: 'email and orderKey required' });
+    const existing = await stripe.customers.list({ email: normEmail, limit: 1 });
+    const customer = existing.data[0];
+    if (!customer) return res.json({ paid: false });
+    const pi = await findRecentMainPayment(customer.id, { orderKey });
+    if (!pi) return res.json({ paid: false });
+    res.json({
+      paid:            true,
+      paymentIntentId: pi.id,
+      amount:          pi.amount,
+      customerId:      pi.customer || customer.id,
+      paymentMethodId: pi.payment_method,
+    });
+  } catch (err) {
+    console.error('order-status error:', err.message);
+    res.status(500).json({ error: 'status unavailable' });
   }
 });
 

@@ -796,6 +796,8 @@
   let addTracker      = false;
   let firstName = '';
   let email     = '';
+  let orderKey  = '';
+  let paying    = false; // one payment attempt at a time, card or wallet
 
   // ── DOM REFS ──────────────────────────────────────
   const step1         = document.getElementById('step-1');
@@ -887,8 +889,7 @@
     errorDiv.textContent = '';
   }
   function resetPayBtn() {
-    payBtn.disabled = false;
-    payBtn.classList.remove('loading');
+    setPaying(false);
   }
   // Card validation errors render inside the Stripe iframe, well above the pay
   // button — bring the card field into view so the user can see what's wrong.
@@ -924,12 +925,36 @@
       keepalive: true,
     }).catch(() => {});
 
+    orderKey = getOrderKey(email);
     sendingEmail.textContent = email;
     showStep(2);
     mountPayments();
   });
 
-  editEmailBtn.addEventListener('click', () => showStep(1));
+  editEmailBtn.addEventListener('click', () => { if (!paying) showStep(1); });
+
+  // One key per order attempt, kept on the device so a reload or a reopened tab
+  // reuses it. The server uses it to hand back a payment that already went
+  // through instead of charging the buyer a second time.
+  function getOrderKey(forEmail) {
+    const norm = forEmail.toLowerCase();
+    try {
+      const saved = JSON.parse(localStorage.getItem('du_order_key') || 'null');
+      if (saved && saved.email === norm && Date.now() - saved.at < 30 * 60 * 1000) return saved.key;
+    } catch (_) {}
+    const key = 'du_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 10);
+    try { localStorage.setItem('du_order_key', JSON.stringify({ key, email: norm, at: Date.now() })); } catch (_) {}
+    return key;
+  }
+
+  // Lock both payment buttons while a payment is in flight
+  function setPaying(on) {
+    paying = on;
+    payBtn.disabled = on;
+    payBtn.classList.toggle('loading', on);
+    expressWrap.style.pointerEvents = on ? 'none' : '';
+    expressWrap.style.opacity       = on ? '0.5' : '';
+  }
 
   // ── PROMO CODE ────────────────────────────────────
   promoToggle.addEventListener('click', () => {
@@ -1040,11 +1065,14 @@
   });
 
   expressCheckout.on('confirm', async (event) => {
+    if (paying) { event.paymentFailed({ reason: 'fail' }); return; }
     clearError();
+    setPaying(true);
     const { error: submitError } = await elements.submit();
     if (submitError) {
       showError(submitError.message);
       event.paymentFailed({ reason: 'fail' });
+      setPaying(false);
       return;
     }
 
@@ -1059,11 +1087,12 @@
     if (tokenError) {
       showError(tokenError.message);
       event.paymentFailed({ reason: 'fail' });
+      setPaying(false);
       return;
     }
 
     const ok = await completePaidOrder(confirmationToken.id, walletName);
-    if (!ok) event.paymentFailed({ reason: 'fail' });
+    if (!ok) { event.paymentFailed({ reason: 'fail' }); setPaying(false); }
   });
 
   // Mount the Stripe fields the first time step 2 opens (they size wrong inside a hidden section)
@@ -1131,11 +1160,13 @@
           couponCode: appliedCoupon ? appliedCoupon.code : null,
           email,
           name,
+          orderKey,
         }),
       });
       const ccData = await ccRes.json();
 
       if (ccData.error) {
+        // The server only answers with an error when nothing was charged
         showError(ccData.error);
         return false;
       }
@@ -1169,23 +1200,54 @@
         } catch (_) {}
       }
 
-      // Store purchase info for upsell pages
-      sessionStorage.setItem('du_purchase', JSON.stringify({
-        email,
-        name,
-        paymentIntentId: ccData.paymentIntentId,
-        customerId:      ccData.customerId,
-        paymentMethodId: ccData.paymentMethodId,
-        addSpringLoaded,
-        addTracker,
-        trackerUrl: ccData.trackerUrl || null,
-      }));
-      window.location.href = '/upsell-1';
+      goToUpsells(ccData, name);
       return true;
     } catch (err) {
-      showError('Something went wrong. Please try again.');
-      return false;
+      // The reply never arrived, so the card may have been charged. Ask the
+      // server before saying anything, and never invite a second payment.
+      return await recoverAfterLostReply(name);
     }
+  }
+
+  function goToUpsells(order, name) {
+    try { localStorage.removeItem('du_order_key'); } catch (_) {}
+    // Store purchase info for upsell pages
+    sessionStorage.setItem('du_purchase', JSON.stringify({
+      email,
+      name,
+      paymentIntentId: order.paymentIntentId,
+      customerId:      order.customerId,
+      paymentMethodId: order.paymentMethodId,
+      mainAmountCents: order.amount != null ? order.amount : null,
+      addSpringLoaded,
+      addTracker,
+      trackerUrl: order.trackerUrl || null,
+    }));
+    window.location.href = '/upsell-1';
+  }
+
+  async function recoverAfterLostReply(name) {
+    showError('Checking your payment…');
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        const res  = await fetch('/order-status', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email, orderKey }),
+        });
+        const data = await res.json();
+        if (data.paid) { goToUpsells(data, name); return true; }
+        if (res.ok) {
+          showError('Your payment didn’t go through and you haven’t been charged. Please try again.');
+          return false;
+        }
+      } catch (_) {}
+      await new Promise(r => setTimeout(r, 2000));
+    }
+    // Still unknown: keep the buttons locked so they can't pay twice
+    showError('We couldn’t confirm your payment yet. Please don’t pay again. Check your email for a receipt in the next few minutes, or contact support@wodbodmethod.com and we’ll sort it out.');
+    payBtn.classList.remove('loading');
+    return true;
   }
 
   // ── CARD FORM SUBMIT ──────────────────────────────
@@ -1194,9 +1256,9 @@
     clearError();
 
     if (!firstName || !EMAIL_RE.test(email)) { showStep(1); return; }
+    if (paying) return;
 
-    payBtn.disabled = true;
-    payBtn.classList.add('loading');
+    setPaying(true);
 
     try {
       if (isFreeOrder) {
@@ -1265,7 +1327,8 @@
       const ok = await completePaidOrder(confirmationToken.id, firstName);
       if (!ok) resetPayBtn();
     } catch (err) {
-      showError('Something went wrong. Please try again.');
+      // Only reached before anything was sent to the server, so nothing was charged
+      showError('Something went wrong before your payment was sent. Please try again.');
       resetPayBtn();
     }
   });
