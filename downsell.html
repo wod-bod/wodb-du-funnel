@@ -239,6 +239,17 @@
   'https://connect.facebook.net/en_US/fbevents.js');
   fbq('init', '843330325090694');
   fbq('track', 'PageView');
+  // An accepted upsell reaches Meta as UpsellPurchase (not Purchase), so
+  // Purchase stays one per buyer. eventID = the Stripe charge, so a repeat
+  // is merged. Short pause before leaving the page so the event gets out.
+  function reportUpsellAndGo(name, value, chargeId, nextUrl) {
+    try {
+      fbq('trackCustom', 'UpsellPurchase',
+        { value: value, currency: 'USD', content_name: name },
+        chargeId ? { eventID: 'upsell_' + chargeId } : undefined);
+    } catch (_) {}
+    setTimeout(function() { window.location.href = nextUrl; }, 400);
+  }
   </script>
   <noscript><img height="1" width="1" style="display:none"
   src="https://www.facebook.com/tr?id=843330325090694&ev=PageView&noscript=1"
@@ -397,7 +408,7 @@
       purchase.addedRxBlueprint = true;
       sessionStorage.setItem('du_purchase', JSON.stringify(purchase));
       gtag('event', 'downsell_rx_starter_kit', { value: 27.00, currency: 'USD' });
-      window.location.href = '/thank-you';
+      reportUpsellAndGo('RX Starter Kit', 27.00, data.paymentIntentId, '/thank-you');
     } catch (err) {
       showError('There was an issue processing your order: ' + err.message + '. Please contact support@wodbodmethod.com.');
       btnYes.disabled = false;

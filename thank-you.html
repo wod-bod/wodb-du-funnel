@@ -255,7 +255,9 @@
   'https://connect.facebook.net/en_US/fbevents.js');
   fbq('init', '843330325090694');
   fbq('track', 'PageView');
-  // Shared purchase info for the Meta and GA4 Purchase events below.
+  // Shared purchase info for the GA4 purchase event below. Meta's Purchase is
+  // sent from Upsell 1, right after the main payment, so buyers who leave
+  // during the upsells still count; upsells reach Meta as UpsellPurchase.
   window.duPurchaseInfo = (function() {
     var p = JSON.parse(sessionStorage.getItem('du_purchase') || '{}');
     // Only a real paid order counts: no order data means a direct visit,
@@ -285,13 +287,6 @@
     }
     return true;
   };
-  if (window.duPurchaseOnce('du_meta_purchase')) {
-    // eventID = the Stripe PaymentIntent, so Meta merges any repeat of
-    // the same order instead of counting it again.
-    fbq('track', 'Purchase',
-      { value: window.duPurchaseInfo.value, currency: 'USD' },
-      { eventID: 'purchase_' + window.duPurchaseInfo.orderId });
-  }
   </script>
   <noscript><img height="1" width="1" style="display:none"
   src="https://www.facebook.com/tr?id=843330325090694&ev=PageView&noscript=1"
