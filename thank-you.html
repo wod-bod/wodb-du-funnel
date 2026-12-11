@@ -255,20 +255,43 @@
   'https://connect.facebook.net/en_US/fbevents.js');
   fbq('init', '843330325090694');
   fbq('track', 'PageView');
-  (function() {
-    // Fire Purchase at most once per session — refreshes and back/forward
-    // navigation to this page would otherwise re-fire it for the same order.
-    if (sessionStorage.getItem('du_purchase_fired') === 'true') return;
+  // Shared purchase info for the Meta and GA4 Purchase events below.
+  window.duPurchaseInfo = (function() {
     var p = JSON.parse(sessionStorage.getItem('du_purchase') || '{}');
+    // Only a real paid order counts: no order data means a direct visit,
+    // a reopened tab or a bookmark, and a free (100% coupon) order has no
+    // paymentIntentId. Neither should be reported as a sale.
+    if (!p.paymentIntentId) return null;
     var cents = 3700;
     if (p.addSpringLoaded)  cents += 2700;
     if (p.addTracker)       cents += 700;
     if (p.addedDiagnostic)  cents += 6700;
     if (p.addedRxBlueprint) cents += 2700;
     if (p.addedUpgrade)     cents += p.subscriptionPlan === 'annual' ? 49700 : 5000;
-    fbq('track', 'Purchase', { value: parseFloat((cents / 100).toFixed(2)), currency: 'USD' });
-    sessionStorage.setItem('du_purchase_fired', 'true');
+    return { orderId: p.paymentIntentId, value: parseFloat((cents / 100).toFixed(2)) };
   })();
+  // Has this order already been reported? localStorage (not sessionStorage)
+  // so a new tab or a restored browser session for the same order is caught.
+  window.duPurchaseOnce = function(tag) {
+    var info = window.duPurchaseInfo;
+    if (!info) return false;
+    var key = tag + '_' + info.orderId;
+    try {
+      if (localStorage.getItem(key)) return false;
+      localStorage.setItem(key, '1');
+    } catch (_) {
+      if (sessionStorage.getItem(key)) return false;
+      sessionStorage.setItem(key, '1');
+    }
+    return true;
+  };
+  if (window.duPurchaseOnce('du_meta_purchase')) {
+    // eventID = the Stripe PaymentIntent, so Meta merges any repeat of
+    // the same order instead of counting it again.
+    fbq('track', 'Purchase',
+      { value: window.duPurchaseInfo.value, currency: 'USD' },
+      { eventID: 'purchase_' + window.duPurchaseInfo.orderId });
+  }
   </script>
   <noscript><img height="1" width="1" style="display:none"
   src="https://www.facebook.com/tr?id=843330325090694&ev=PageView&noscript=1"
@@ -281,23 +304,13 @@
     function gtag(){dataLayer.push(arguments);}
     gtag('js', new Date());
     gtag('config', 'G-TRFQZ40N3Q');
-    (function() {
-      // Independent of the Meta guard — GA4 must fire once per session too.
-      if (sessionStorage.getItem('google_purchase_fired') === 'true') return;
-      var p = JSON.parse(sessionStorage.getItem('du_purchase') || '{}');
-      var cents = 3700;
-      if (p.addSpringLoaded)  cents += 2700;
-      if (p.addTracker)       cents += 700;
-      if (p.addedDiagnostic)  cents += 6700;
-      if (p.addedRxBlueprint) cents += 2700;
-      if (p.addedUpgrade)     cents += p.subscriptionPlan === 'annual' ? 49700 : 5000;
+    if (window.duPurchaseOnce('du_ga4_purchase')) {
       gtag('event', 'purchase', {
-        transaction_id: Date.now().toString(),
-        value: parseFloat((cents / 100).toFixed(2)),
+        transaction_id: window.duPurchaseInfo.orderId,
+        value: window.duPurchaseInfo.value,
         currency: 'USD'
       });
-      sessionStorage.setItem('google_purchase_fired', 'true');
-    })();
+    }
   </script>
   <!-- End Google Analytics 4 -->
   <script type="text/javascript">
