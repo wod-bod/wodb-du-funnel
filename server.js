@@ -502,12 +502,13 @@ app.post('/confirm-purchase', async (req, res) => {
     // Grant Circle access to 6-Week DU Fix space (fire-and-forget — non-blocking)
     if (email) {
       const firstName = (name || '').split(' ')[0] || '';
-      circleAddToSpaces(email, DU_FIX_SPACE_IDS).catch(err =>
-        console.error('Circle DU Fix access error:', err.message)
-      );
-      circleAddTag(email, 212305).catch(err =>  // 212305 = "6-Wk DU Fix Purchased"
-        console.error('Circle tag error:', err.message)
-      );
+      // Tag only after the member exists: a brand-new buyer has no Circle account
+      // until circleAddToSpaces creates it, so tagging in parallel can miss them
+      // (and then the welcome DM automation, triggered by this tag, never fires).
+      circleAddToSpaces(email, DU_FIX_SPACE_IDS)
+        .catch(err => console.error('Circle DU Fix access error:', err.message))
+        .then(() => circleAddTag(email, 212305))  // 212305 = "6-Wk DU Fix Purchased"
+        .catch(err => console.error('Circle tag error:', err.message));
     }
 
     // Tag in Mailchimp + set merge fields (fire-and-forget)
