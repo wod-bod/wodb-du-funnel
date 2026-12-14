@@ -47,6 +47,67 @@ async function mailchimpTag(email, tags, mergeFields = {}) {
   console.log(`  Mailchimp OK: ${norm} → tags [${tags.join(', ')}] merge ${JSON.stringify(mergeFields)}`);
 }
 
+// ── META CONVERSIONS API ─────────────────────────────
+// Reports every paid sale to Meta from the server the moment Stripe confirms
+// it, so buyers whose browsers block the pixel (ad blockers, private modes)
+// still count. event_id is the same one the pixel sends (purchase_<payment>,
+// upsell_<charge>), so Meta merges the browser and server copies of one sale.
+// Without META_CAPI_TOKEN set on the host this does nothing.
+const META_PIXEL_ID        = '843330325090694';
+const META_CAPI_TOKEN      = process.env.META_CAPI_TOKEN;
+const META_TEST_EVENT_CODE = process.env.META_TEST_EVENT_CODE; // only while checking in Events Manager > Test events
+const sha256 = v => crypto.createHash('sha256').update(String(v).trim().toLowerCase()).digest('hex');
+
+// What the buyer's browser tells us, so Meta can match the sale to the ad click
+function metaContext(req) {
+  const cookies = {};
+  for (const part of (req.headers.cookie || '').split(';')) {
+    const i = part.indexOf('=');
+    if (i > 0) cookies[part.slice(0, i).trim()] = decodeURIComponent(part.slice(i + 1).trim());
+  }
+  const forwarded = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim();
+  return {
+    ip:        forwarded || (req.socket && req.socket.remoteAddress) || undefined,
+    userAgent: req.headers['user-agent'],
+    fbp:       cookies._fbp,
+    fbc:       cookies._fbc,
+    url:       req.headers.referer,
+  };
+}
+
+async function sendMetaEvent({ name, eventId, valueCents, email, fullName, contentName, ctx = {} }) {
+  if (!META_CAPI_TOKEN || !eventId) return;
+  const userData = {};
+  if (email) userData.em = [sha256(email)];
+  const firstName = String(fullName || '').trim().split(/\s+/)[0];
+  if (firstName) userData.fn = [sha256(firstName)];
+  if (ctx.ip)        userData.client_ip_address = ctx.ip;
+  if (ctx.userAgent) userData.client_user_agent = ctx.userAgent;
+  if (ctx.fbp)       userData.fbp = ctx.fbp;
+  if (ctx.fbc)       userData.fbc = ctx.fbc;
+  const body = {
+    data: [{
+      event_name:       name,
+      event_time:       Math.floor(Date.now() / 1000),
+      event_id:         eventId,
+      action_source:    'website',
+      event_source_url: ctx.url || 'https://dufix.wodbodmethod.com/',
+      user_data:        userData,
+      custom_data:      { currency: 'USD', value: valueCents / 100, content_name: contentName, order_id: eventId },
+    }],
+  };
+  if (META_TEST_EVENT_CODE) body.test_event_code = META_TEST_EVENT_CODE;
+  try {
+    const r = await fetch(`https://graph.facebook.com/v21.0/${META_PIXEL_ID}/events?access_token=${encodeURIComponent(META_CAPI_TOKEN)}`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+    });
+    if (!r.ok) console.error(`  Meta CAPI ${name} ${eventId} error ${r.status}: ${await r.text()}`);
+    else       console.log(`  Meta CAPI: ${name} ${eventId} $${(valueCents / 100).toFixed(2)}`);
+  } catch (err) {
+    console.error(`  Meta CAPI ${name} ${eventId} failed: ${err.message}`);
+  }
+}
+
 // ── CIRCLE CONFIG ────────────────────────────────────
 const CIRCLE_API_TOKEN    = process.env.CIRCLE_API_TOKEN;
 const CIRCLE_COMMUNITY_ID = 248627; // WOD BOD COLLECTIVE
@@ -462,6 +523,10 @@ app.post('/confirm-purchase', async (req, res) => {
       const pi = await stripe.paymentIntents.retrieve(paymentIntentId);
       pmId = pi.payment_method;
       if (!pmId) throw new Error('No payment method on PaymentIntent');
+      if (pi.status === 'succeeded' || pi.status === 'processing') {
+        sendMetaEvent({ name: 'Purchase', eventId: 'purchase_' + pi.id, valueCents: pi.amount,
+          email, fullName: name, contentName: pi.description, ctx: metaContext(req) });
+      }
     }
 
     const existing = await stripe.customers.list({ email: email || '', limit: 1 });
@@ -581,7 +646,7 @@ function trackerUrlFor(email) {
 
 // Everything after Stripe says "paid". Never throws: the money has moved, so the
 // buyer must always be sent on to the upsells, whatever fails here.
-async function finishMainOrder(pi, customer, { email, name, addSpringLoaded, addTracker, addDiagnostic, grant }) {
+async function finishMainOrder(pi, customer, { email, name, addSpringLoaded, addTracker, addDiagnostic, grant, metaCtx }) {
   // Use pi.customer as the authoritative customer — this is who Stripe actually charged
   const authorizedCustomerId = pi.customer || customer.id;
   const pmId    = pi.payment_method;
@@ -615,6 +680,12 @@ async function finishMainOrder(pi, customer, { email, name, addSpringLoaded, add
     console.error(`  finishMainOrder: saving the card for upsells failed on ${pi.id} (payment is fine): ${err.message}`);
   }
   console.log(`  create-and-confirm: returning customerId=${authorizedCustomerId} paymentMethodId=${pmIdToUse}`);
+
+  // Report the sale to Meta from the server (skipped for an order handed back again)
+  if (grant) {
+    sendMetaEvent({ name: 'Purchase', eventId: 'purchase_' + pi.id, valueCents: pi.amount,
+      email, fullName: name, contentName: buildDescription({ addSpringLoaded, addTracker }), ctx: metaCtx });
+  }
 
   // Course access + tags (skipped when handing back an order that was already granted)
   if (email && grant) {
@@ -682,7 +753,7 @@ app.post('/create-and-confirm', async (req, res) => {
       if (already) {
         console.warn(`  create-and-confirm: DUPLICATE blocked for ${customer.id} — returning existing ${already.id} (order_key=${orderKey || 'none'})`);
         charged = already;
-        const out = await finishMainOrder(already, customer, { email, name, addSpringLoaded, addTracker, addDiagnostic, grant: false });
+        const out = await finishMainOrder(already, customer, { email, name, addSpringLoaded, addTracker, addDiagnostic, grant: false, metaCtx: metaContext(req) });
         return res.json({ ...out, duplicate: true });
       }
 
@@ -714,7 +785,7 @@ app.post('/create-and-confirm', async (req, res) => {
       }
 
       charged = pi;
-      const out = await finishMainOrder(pi, customer, { email, name, addSpringLoaded, addTracker, addDiagnostic, grant: true });
+      const out = await finishMainOrder(pi, customer, { email, name, addSpringLoaded, addTracker, addDiagnostic, grant: true, metaCtx: metaContext(req) });
       return res.json(out);
     } finally {
       if (inFlightOrders.get(customer.id) === gate) inFlightOrders.delete(customer.id);
@@ -802,6 +873,11 @@ app.post('/charge-upsell', async (req, res) => {
     }
 
     console.log(`  charge-upsell: PI created ${pi.id} status=${pi.status}`);
+    const metaCtx = metaContext(req);
+    stripe.customers.retrieve(customerId).then(cust => sendMetaEvent({
+      name: 'UpsellPurchase', eventId: 'upsell_' + pi.id, valueCents: pi.amount,
+      email: cust.email, fullName: cust.name, contentName: UPSELL_NAMES[product], ctx: metaCtx,
+    })).catch(() => {});
     res.json({ success: true, paymentIntentId: pi.id, diagnosticUrl });
   } catch (err) {
     console.error(`  charge-upsell error: ${err.message} (code=${err?.raw?.code})`);
@@ -831,9 +907,15 @@ app.post('/create-subscription', async (req, res) => {
       metadata:         { source: 'double-under-fix-upsell' },
     });
 
-    // Tag in Mailchimp (fire-and-forget)
+    // Tag in Mailchimp + report to Meta (fire-and-forget)
+    const metaCtx  = metaContext(req);
+    const paidCents = (subscription.latest_invoice && subscription.latest_invoice.amount_paid) || 0;
     stripe.customers.retrieve(customerId).then(cust => {
       if (cust.email) mailchimpTag(cust.email, ['RX Inner Circle Member'], { BOUGHT_RX: 'yes' }).catch(() => {});
+      if (paidCents > 0) sendMetaEvent({
+        name: 'UpsellPurchase', eventId: 'upsell_' + subscription.id, valueCents: paidCents,
+        email: cust.email, fullName: cust.name, contentName: 'RX Inner Circle membership', ctx: metaCtx,
+      });
     }).catch(() => {});
 
     res.json({ success: true, subscriptionId: subscription.id, status: subscription.status });
