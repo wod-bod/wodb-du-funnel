@@ -804,6 +804,7 @@
   const step2         = document.getElementById('step-2');
   const step1Form     = document.getElementById('step1-form');
   const step1Error    = document.getElementById('step1-error');
+  const continueBtn   = document.getElementById('continue-btn');
   const firstNameIn   = document.getElementById('first-name');
   const emailIn       = document.getElementById('email');
   const sendingEmail  = document.getElementById('sending-email');
@@ -908,14 +909,61 @@
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
-  step1Form.addEventListener('submit', (e) => {
+  // Ask the server whether this address can actually receive mail (catches typos
+  // like "gnail.com" and domains with no mail server). If the check itself fails,
+  // let the buyer through rather than block the sale.
+  async function checkEmailDeliverable(addr) {
+    try {
+      const ctrl = new AbortController();
+      const t = setTimeout(() => ctrl.abort(), 6000);
+      const res = await fetch('/check-email', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: addr }),
+        signal: ctrl.signal,
+      });
+      clearTimeout(t);
+      return await res.json();
+    } catch (_) {
+      return { ok: true };
+    }
+  }
+
+  function showStep1Error(message, suggestion) {
+    step1Error.textContent = message;
+    if (suggestion) {
+      const fix = document.createElement('button');
+      fix.type = 'button';
+      fix.className = 'link-btn';
+      fix.style.marginLeft = '6px';
+      fix.textContent = 'Use ' + suggestion;
+      fix.addEventListener('click', () => {
+        emailIn.value = suggestion;
+        step1Error.style.display = 'none';
+        emailIn.focus();
+      });
+      step1Error.appendChild(fix);
+    }
+    step1Error.style.display = 'block';
+  }
+
+  let checkingEmail = false;
+  step1Form.addEventListener('submit', async (e) => {
     e.preventDefault();
+    if (checkingEmail) return;
     step1Error.style.display = 'none';
 
     firstName = firstNameIn.value.trim();
     email     = emailIn.value.trim();
-    if (!firstName) { step1Error.textContent = 'Please enter your first name.'; step1Error.style.display = 'block'; return; }
-    if (!email || !EMAIL_RE.test(email)) { step1Error.textContent = 'Please enter a valid email address.'; step1Error.style.display = 'block'; return; }
+    if (!firstName) { showStep1Error('Please enter your first name.'); return; }
+    if (!email || !EMAIL_RE.test(email)) { showStep1Error('Please enter a valid email address.'); return; }
+
+    checkingEmail = true;
+    continueBtn.disabled = true;
+    const check = await checkEmailDeliverable(email);
+    continueBtn.disabled = false;
+    checkingEmail = false;
+    if (!check.ok) { showStep1Error(check.message || 'Please check your email address.', check.suggestion); return; }
 
     // Save the lead right away so people who leave on step 2 can get a follow-up email
     fetch('/capture-lead', {

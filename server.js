@@ -1,5 +1,6 @@
 const path   = require('path');
 const crypto = require('crypto');
+const dns    = require('dns').promises;
 require('dotenv').config({ path: path.join(__dirname, '.env') });
 const express = require('express');
 const stripe  = require('stripe')(process.env.STRIPE_SECRET_KEY);
@@ -150,6 +151,7 @@ async function circleRequest(method, endpoint, body) {
   });
   if (!res.ok) {
     const text = await res.text();
+    res.errorText = text;
     console.warn(`  Circle ${method} /${endpoint} → ${res.status}: ${text}`);
   }
   return res;
@@ -251,9 +253,165 @@ async function circleAddTag(email, tagId) {
   if (!res.ok) {
     const text = await res.text();
     console.warn(`  Circle tag error ${res.status}: ${text}`);
-  } else {
-    console.log(`  Circle tag ${tagId} applied → ${email}`);
+    return { ok: false, error: `tag ${res.status}: ${text}`.slice(0, 200) };
   }
+  console.log(`  Circle tag ${tagId} applied → ${email}`);
+  return { ok: true };
+}
+
+// ── DU FIX ACCESS (one place, used by every paid path) ───────
+const DU_FIX_TAG_ID = 212305; // "6-Wk DU Fix Purchased" (fires the welcome DM workflow)
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+// A name Circle can always use: never empty, split into first + last.
+// Checkout only asks for a first name; Link and cards send just that, Apple Pay
+// and Google Pay send the wallet's full name. Fall back to the Stripe customer
+// name, the payment method's billing name, then the part of the email before @.
+function nameFromEmail(email) {
+  const local = String(email || '').split('@')[0].split('+')[0];
+  const words = local.replace(/[0-9]+/g, ' ').replace(/[._\-]+/g, ' ').trim().split(/\s+/).filter(Boolean);
+  return words.map(w => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase()).join(' ');
+}
+function buyerName(email, ...candidates) {
+  const clean = v => String(v || '').replace(/\s+/g, ' ').trim();
+  const full  = candidates.map(clean).find(Boolean) || nameFromEmail(email) || 'Athlete';
+  const [first, ...rest] = full.split(' ');
+  return { full, first, last: rest.join(' ') };
+}
+
+async function circleFindMember(email) {
+  const url = `https://app.circle.so/api/v1/community_members/search?community_id=${CIRCLE_COMMUNITY_ID}&email=${encodeURIComponent(email)}`;
+  const res = await fetch(url, { headers: { 'Authorization': `Token ${CIRCLE_API_TOKEN}` } });
+  if (!res.ok) return null;
+  const data = await res.json().catch(() => null);
+  return data && data.id ? data : null;
+}
+
+// Invite (or find) the member, put them in the DU Fix space, then tag them,
+// checking and retrying each step. The outcome is written onto the Stripe payment
+// (metadata circle_access = ok | failed) so a buyer who wasn't fully added is
+// searchable in Stripe: metadata["circle_access"]:"failed". Never throws.
+async function grantDuFixAccess({ email, name, paymentIntentId }) {
+  let step = 'member';
+  try {
+    const create = await circleRequest('POST', 'community_members', {
+      community_id:    CIRCLE_COMMUNITY_ID,
+      email,
+      name,
+      skip_invitation: false, // Circle emails the invite (this is also Circle's default)
+      space_ids:       DU_FIX_SPACE_IDS,
+    });
+
+    let member = null;
+    for (const wait of [0, 2000, 5000, 10000]) {
+      if (wait) await sleep(wait);
+      member = await circleFindMember(email);
+      if (member) break;
+    }
+    if (!member) throw new Error(`member not found after invite (invite answered ${create.status}${create.errorText ? ': ' + create.errorText : ''})`);
+
+    step = 'space';
+    for (const space_id of DU_FIX_SPACE_IDS) {
+      const r = await circleRequest('POST', 'space_members', { community_id: CIRCLE_COMMUNITY_ID, space_id, email });
+      if (!r.ok && !/already/i.test(r.errorText || '')) throw new Error(`space ${space_id} ${r.status}: ${r.errorText}`);
+    }
+
+    step = 'tag';
+    let tag = { ok: false, error: 'not tried' };
+    for (const wait of [0, 3000, 10000]) {
+      if (wait) await sleep(wait);
+      tag = await circleAddTag(email, DU_FIX_TAG_ID);
+      if (tag.ok) break;
+    }
+    if (!tag.ok) throw new Error(tag.error);
+
+    console.log(`  ✅ DU Fix access complete → ${email} (${name})`);
+    await recordCircleAccess(paymentIntentId, { circle_access: 'ok', circle_step: '', circle_error: '' });
+  } catch (err) {
+    const msg = String(err.message || err).slice(0, 450);
+    console.error(`CIRCLE_ACCESS_FAILED email=${email} pi=${paymentIntentId || 'none'} step=${step} error=${msg}`);
+    await recordCircleAccess(paymentIntentId, { circle_access: 'failed', circle_step: step, circle_error: msg });
+  }
+}
+
+async function recordCircleAccess(paymentIntentId, metadata) {
+  if (!paymentIntentId) return;
+  try { await stripe.paymentIntents.update(paymentIntentId, { metadata }); }
+  catch (err) { console.error(`  could not save Circle result on ${paymentIntentId}: ${err.message}`); }
+}
+
+// ── EMAIL CHECK ─────────────────────────────────────
+// Rejects addresses that can't receive mail before anyone pays: bad syntax,
+// common domain typos (gnail.com), and domains with no mail server (no MX, no A).
+// If DNS can't answer (timeout), the address is allowed: never block a sale on a hiccup.
+const EMAIL_SYNTAX = /^[^\s@]+@[^\s@]+\.[^\s@.]{2,}$/;
+const DOMAIN_TYPOS = {
+  'gnail.com': 'gmail.com', 'gmial.com': 'gmail.com', 'gmai.com': 'gmail.com', 'gamil.com': 'gmail.com',
+  'gmal.com': 'gmail.com', 'gmaill.com': 'gmail.com', 'gmail.co': 'gmail.com', 'gmail.con': 'gmail.com',
+  'gmail.cm': 'gmail.com', 'gmail.om': 'gmail.com', 'gmail.comm': 'gmail.com', 'gmali.com': 'gmail.com',
+  'hotmial.com': 'hotmail.com', 'hotmal.com': 'hotmail.com', 'hotmail.co': 'hotmail.com', 'hotmail.con': 'hotmail.com',
+  'yahooo.com': 'yahoo.com', 'yaho.com': 'yahoo.com', 'yahoo.co': 'yahoo.com', 'yahoo.con': 'yahoo.com',
+  'iclod.com': 'icloud.com', 'icoud.com': 'icloud.com', 'icloud.co': 'icloud.com', 'icloud.con': 'icloud.com',
+  'outlok.com': 'outlook.com', 'outlook.co': 'outlook.com', 'outlook.con': 'outlook.com',
+};
+const mailDomainCache = new Map(); // domain → { mailable: true | false | null, at }
+
+function withTimeout(promise, ms) {
+  return Promise.race([promise, new Promise((_, rej) => setTimeout(() => rej(Object.assign(new Error('timeout'), { code: 'ETIMEOUT' })), ms))]);
+}
+
+// Big providers always take mail: no lookup needed
+const KNOWN_MAIL_DOMAINS = new Set([
+  'gmail.com', 'googlemail.com', 'yahoo.com', 'hotmail.com', 'outlook.com', 'live.com', 'msn.com',
+  'icloud.com', 'me.com', 'mac.com', 'aol.com', 'comcast.net', 'protonmail.com', 'proton.me',
+]);
+
+async function domainReceivesMail(domain) {
+  if (KNOWN_MAIL_DOMAINS.has(domain)) return true;
+  const cached = mailDomainCache.get(domain);
+  if (cached && Date.now() - cached.at < 6 * 60 * 60 * 1000) return cached.mailable;
+  let mailable = null;
+  try {
+    const mx = await withTimeout(dns.resolveMx(domain), 3000);
+    // A "null MX" (single record pointing at ".") means the domain says it takes no mail
+    mailable = mx.some(r => r.exchange && r.exchange !== '.');
+  } catch (err) {
+    if (err.code === 'ENOTFOUND') mailable = false;          // domain doesn't exist
+    else if (err.code === 'ENODATA') {                        // exists, no MX: mail goes to its A record
+      try { mailable = (await withTimeout(dns.resolve4(domain), 3000)).length > 0; }
+      catch (e) { mailable = (e.code === 'ENOTFOUND' || e.code === 'ENODATA') ? false : null; }
+    }
+  }
+  // "No mail" only counts if DNS itself works here: if even gmail.com can't be
+  // looked up, the server's resolver is down, so don't block anyone.
+  if (mailable === false && !(await dnsWorks())) mailable = null;
+  if (mailable !== null) mailDomainCache.set(domain, { mailable, at: Date.now() });
+  return mailable;
+}
+
+let dnsProbe = { ok: false, at: 0 };
+async function dnsWorks() {
+  if (dnsProbe.ok && Date.now() - dnsProbe.at < 10 * 60 * 1000) return true;
+  try {
+    const mx = await withTimeout(dns.resolveMx('gmail.com'), 3000);
+    dnsProbe = { ok: mx.length > 0, at: Date.now() };
+  } catch (_) {
+    dnsProbe = { ok: false, at: Date.now() };
+  }
+  return dnsProbe.ok;
+}
+
+async function checkEmail(raw) {
+  const email = String(raw || '').trim().toLowerCase();
+  if (!EMAIL_SYNTAX.test(email)) return { ok: false, message: 'Please enter a valid email address.' };
+  const [local, domain] = email.split('@');
+  if (DOMAIN_TYPOS[domain]) {
+    const suggestion = `${local}@${DOMAIN_TYPOS[domain]}`;
+    return { ok: false, suggestion, message: `Did you mean ${suggestion}? Your course login is sent to this email.` };
+  }
+  const mailable = await domainReceivesMail(domain);
+  if (mailable === false) return { ok: false, message: `We can't deliver email to "${domain}". Please check the spelling. Your course login is sent here.` };
+  return { ok: true, email, verified: mailable === true };
 }
 
 async function circleRevokeAccess(email) {
@@ -455,6 +613,11 @@ app.get('/config', (_req, res) => {
 });
 
 // Checkout step 1 — save the email before payment so abandoned checkouts can get a follow-up email
+app.post('/check-email', async (req, res) => {
+  try { res.json(await checkEmail((req.body || {}).email)); }
+  catch (_) { res.json({ ok: true, verified: false }); }
+});
+
 app.post('/capture-lead', async (req, res) => {
   const { email, firstName } = req.body || {};
   const norm = email ? String(email).trim().toLowerCase() : '';
@@ -566,14 +729,8 @@ app.post('/confirm-purchase', async (req, res) => {
 
     // Grant Circle access to 6-Week DU Fix space (fire-and-forget — non-blocking)
     if (email) {
-      const firstName = (name || '').split(' ')[0] || '';
-      // Tag only after the member exists: a brand-new buyer has no Circle account
-      // until circleAddToSpaces creates it, so tagging in parallel can miss them
-      // (and then the welcome DM automation, triggered by this tag, never fires).
-      circleAddToSpaces(email, DU_FIX_SPACE_IDS)
-        .catch(err => console.error('Circle DU Fix access error:', err.message))
-        .then(() => circleAddTag(email, 212305))  // 212305 = "6-Wk DU Fix Purchased"
-        .catch(err => console.error('Circle tag error:', err.message));
+      const who = buyerName(email, name, customer.name);
+      grantDuFixAccess({ email, name: who.full, paymentIntentId: freeOrder ? null : paymentIntentId });
     }
 
     // Tag in Mailchimp + set merge fields (fire-and-forget)
@@ -689,12 +846,13 @@ async function finishMainOrder(pi, customer, { email, name, addSpringLoaded, add
 
   // Course access + tags (skipped when handing back an order that was already granted)
   if (email && grant) {
-    circleAddToSpaces(email, DU_FIX_SPACE_IDS).catch(err =>
-      console.error('Circle DU Fix access error:', err.message)
-    );
-    circleAddTag(email, 212305).catch(err =>  // 212305 = "6-Wk DU Fix Purchased"
-      console.error('Circle tag error:', err.message)
-    );
+    // One step that creates the member, adds the space, then tags (in that order)
+    let billingName = '';
+    if (!name && !customer.name && pmId) {
+      try { billingName = ((await stripe.paymentMethods.retrieve(pmId)).billing_details || {}).name || ''; } catch (_) {}
+    }
+    const who = buyerName(email, name, customer.name, billingName);
+    grantDuFixAccess({ email, name: who.full, paymentIntentId: pi.id });
 
     const mcTags  = ['Purchased DU Masterclass'];
     const mcMerge = {};
@@ -723,6 +881,12 @@ app.post('/create-and-confirm', async (req, res) => {
   try {
     const { confirmationToken, addSpringLoaded = false, addTracker = false, addDiagnostic = false, couponCode, email, name, orderKey } = req.body;
     if (!confirmationToken) throw new Error('confirmationToken required');
+
+    // Never charge an address that can't receive the course invite
+    if (email) {
+      const check = await checkEmail(email);
+      if (!check.ok) throw new Error(check.message);
+    }
 
     let amount = calcAmount({ addSpringLoaded, addTracker });
 

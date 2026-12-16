@@ -96,6 +96,14 @@
       animation: fadeUp 0.5s 0.35s ease both;
     }
     .ty-subhead strong { color: var(--white); }
+    .ty-steps {
+      text-align: left; max-width: 520px; margin: 18px auto 0; padding-left: 22px;
+      color: var(--white); font-size: 0.95rem; line-height: 1.6;
+    }
+    .ty-steps li { margin-bottom: 8px; }
+    .ty-steps li::marker { color: var(--orange); font-weight: 700; }
+    .ty-steps .accent { color: var(--orange); }
+    .ty-note { max-width: 520px; margin: 6px auto 28px; font-size: 0.85rem; color: var(--orange); }
     @keyframes fadeUp {
       from { opacity: 0; transform: translateY(16px); }
       to   { opacity: 1; transform: translateY(0); }
@@ -343,9 +351,16 @@
   </h1>
 
   <p class="ty-subhead">
-    Your order is confirmed and access is on its way to your inbox.
-    <strong>Check your email for login details</strong> — you'll be inside the program in minutes.
+    <strong>One last step to get into your course.</strong><br>
+    We just sent an invite to <strong class="ty-email">your email</strong> from <strong>WOD BOD Collective</strong> (our Circle community).
   </p>
+
+  <ol class="ty-steps">
+    <li><strong>Open that email.</strong> Not there in 2 minutes? Check your <span class="accent">spam</span> and <span class="accent">promotions</span> folders.</li>
+    <li><strong>Tap &ldquo;Accept invite&rdquo;</strong> and sign up with <strong class="ty-email">the same email you paid with</strong>.</li>
+    <li>Already have a Circle account? <strong>Sign in with that same email</strong> instead.</li>
+  </ol>
+  <p class="ty-note">Seeing a &ldquo;Buy&rdquo; button on the course? You&rsquo;re not signed in yet. Accept the invite first.</p>
 
   <!-- Order Summary -->
   <div class="order-summary">
@@ -397,6 +412,11 @@
 // ── POPULATE ORDER SUMMARY + ACCESS CARDS ────────
 (function() {
   const purchase = JSON.parse(sessionStorage.getItem('du_purchase') || '{}');
+
+  // ── Show the email the invite went to ──
+  if (purchase.email) {
+    document.querySelectorAll('.ty-email').forEach(el => { el.textContent = purchase.email; });
+  }
 
   // ── Order summary items ──
   const list = document.getElementById('order-items');
@@ -455,9 +475,9 @@
     accent: '#fb5000',
     icon: '🎯',
     title: '6-Week Double Under Fix',
-    desc: 'Your course is live in the WOD BOD Collective. Click to jump in and get started.',
-    ctaText: 'Join the Community',
-    ctaHref: 'https://wod-bod-collective.circle.so/c/double-under-course/',
+    desc: 'Accept your invite email, then sign in with the email you paid with.',
+    ctaText: 'Sign In',
+    ctaHref: 'https://wod-bod-collective.circle.so/sign_in?post_login_redirect=' + encodeURIComponent('https://wod-bod-collective.circle.so/c/double-under-course/'),
   }));
 
   // 2. Spring Loaded
