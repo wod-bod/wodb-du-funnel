@@ -143,7 +143,7 @@
     }
 
     .hero-headline {
-      font-size: clamp(3.2rem, 9.5vw, 8.2rem);
+      font-size: clamp(3.2rem, 8vw, 6.2rem);
       line-height: 0.9; margin-bottom: 30px; color: var(--white);
     }
     .hero-headline .du-word {
@@ -165,17 +165,32 @@
     }
     .hero-headline .word.visible { opacity: 1; transform: translateY(0) rotateX(0deg); }
 
-    .hero-sub {
-      font-size: 1.2rem; line-height: 1.7; color: rgba(255,255,255,0.6);
-      max-width: 600px; margin: 0 auto 48px;
-      opacity: 0; transform: translateY(24px);
-      animation: sub-in 0.8s 1.2s ease forwards;
+    .hero-story {
+      max-width: 620px; margin: 52px auto 44px; padding: 28px 24px; text-align: left;
+      background: #161616; border: 1px solid rgba(255,255,255,0.12); border-radius: 12px;
+    }
+    .story-quote {
+      display: block; height: 40px; font-family: 'Barlow Condensed', sans-serif;
+      font-weight: 900; font-size: 5rem; line-height: 0.8; color: var(--orange);
+    }
+    .story-lead {
+      font-family: 'Barlow Condensed', sans-serif; font-weight: 800; font-size: 1.7rem;
+      line-height: 1.08; letter-spacing: 0.02em; text-transform: uppercase; text-wrap: balance;
+    }
+    .story-rest { margin-top: 12px; font-size: 1.05rem; line-height: 1.6; color: rgba(255,255,255,0.8); }
+    .story-rest strong { color: var(--white); }
+    .hero-story figcaption { margin-top: 18px; font-size: 0.9rem; }
+    .hero-story figcaption strong { display: block; font-size: 1rem; }
+    .hero-story figcaption span { color: rgba(255,255,255,0.6); }
+    .story-tail {
+      margin-top: 20px; padding-top: 18px; border-top: 1px solid rgba(255,255,255,0.12);
+      font-size: 1rem; line-height: 1.6; color: rgba(255,255,255,0.7);
     }
     @keyframes sub-in { to { opacity: 1; transform: translateY(0); } }
 
     .hero-cta-wrap {
       opacity: 0; transform: translateY(20px);
-      animation: sub-in 0.8s 1.4s ease forwards;
+      animation: sub-in 0.6s 0.2s ease forwards;
     }
     .btn-primary {
       display: inline-flex; align-items: center; justify-content: center; gap: 12px;
@@ -221,6 +236,20 @@
     .btn-secondary:hover {
       background: rgba(251,80,0,0.08); border-color: var(--orange); color: var(--white);
     }
+
+    .hero-proof {
+      margin-top: 18px; font-size: 0.95rem; line-height: 1.5; color: rgba(255,255,255,0.75);
+      text-wrap: balance;
+    }
+    .hero-proof strong { color: var(--white); }
+    .hero-guarantee {
+      display: flex; align-items: center; justify-content: center; gap: 7px;
+      margin-top: 6px; font-weight: 600; color: var(--orange-2);
+    }
+    .hero-guarantee svg { width: 17px; height: 17px; flex-shrink: 0; }
+
+    /* ── STICKY BUY BUTTON (phones) ── */
+    .sticky-cta { display: none; }
 
     .social-proof {
       margin-top: 20px; font-size: 0.9rem; color: rgba(255,255,255,0.45);
@@ -924,27 +953,45 @@
     /* ── MOBILE ── */
     @media (max-width: 900px) {
       nav, nav.scrolled { padding: 16px 20px; }
-      #hero { padding: 110px 20px 70px; }
+      nav { justify-content: center; }
+      /* The sticky button at the bottom replaces the nav button on phones */
+      .nav-cta { display: none; }
+      .sticky-cta {
+        display: block; position: fixed; left: 0; right: 0; bottom: 0; z-index: 1000;
+        padding: 10px 16px calc(10px + env(safe-area-inset-bottom));
+        background: rgba(8,8,8,0.92); border-top: 1px solid rgba(251,80,0,0.25);
+        transform: translateY(110%); visibility: hidden;
+        transition: transform 0.3s ease, visibility 0.3s;
+      }
+      .sticky-cta.show { transform: translateY(0); visibility: visible; }
+      .sticky-cta a {
+        display: block; padding: 15px 12px; border-radius: 4px; text-align: center;
+        background: var(--orange); color: var(--white); text-decoration: none;
+        font-family: 'Barlow Condensed', sans-serif; font-weight: 800;
+        font-size: 1.2rem; letter-spacing: 0.08em; text-transform: uppercase;
+      }
+      #hero { padding: 84px 20px 70px; }
       /* Keep the CTA above the fold on phones: the product mockup sat between
          the headline and the subhead and pushed the button ~86px below it.
          Reorder so the mockup follows the CTA block instead. */
       .hero-content { display: flex; flex-direction: column; align-items: center; }
-      .hero-content > .overline-pill { order: 1; }
+      .hero-content > .overline-pill { display: none; }
       .hero-content > .hero-headline { order: 2; margin-bottom: 18px; }
-      .hero-content > img            { order: 3; margin: 0 auto 20px; max-width: 420px; }
+      .hero-content > img            { order: 3; margin: 0 auto 16px !important; max-width: 340px !important; }
       .hero-content > .hero-cta-wrap { order: 4; width: 100%; }
-      /* Inside the CTA block, the button leads and the subhead follows it */
+      /* Inside the CTA block: button, proof, story card, video */
       .hero-cta-wrap { display: flex; flex-direction: column; }
       .hero-cta-wrap > .btn-primary     { order: 1; }
-      .hero-cta-wrap > .hero-sub        { order: 2; margin: 20px 0 0; }
-      .hero-cta-wrap > .hero-video-wrap { order: 3; }
-      .hero-cta-wrap > .social-proof    { order: 4; }
+      .hero-cta-wrap > .hero-proof      { order: 2; margin-top: 14px; }
+      .hero-cta-wrap > .hero-story      { order: 3; }
+      .hero-cta-wrap > .hero-video-wrap { order: 4; }
+      .hero-cta-wrap > .social-proof    { order: 5; }
       #problem, #comparison, #story, #stats, #included, #testimonials, #bonus, #final-cta, #faq { padding-left: 20px; padding-right: 20px; }
       .comparison-grid { grid-template-columns: 1fr; gap: 0; }
       .comp-vs { display: none; }
       .comp-panel-good { order: -1; margin-bottom: 12px; }
       .comp-panel-bad { order: 1; }
-      footer { padding: 24px 20px; flex-direction: column; text-align: center; gap: 10px; }
+      footer { padding: 24px 20px 100px; flex-direction: column; text-align: center; gap: 10px; }
       .two-col { grid-template-columns: 1fr; gap: 36px; }
       .pain-grid { grid-template-columns: 1fr; }
       .testi-grid { grid-template-columns: 1fr; }
@@ -957,8 +1004,12 @@
     }
     @media (max-width: 480px) {
       .btn-primary { padding: 16px 22px; font-size: 1.1rem; }
-      .hero-sub { font-size: 1rem; }
       .price-num { font-size: 4.5rem; }
+    }
+    @media (max-width: 380px) {
+      .hero-headline { font-size: 2.85rem; }
+      .hero-content > img { max-width: 280px !important; }
+      .hero-cta-wrap > .btn-primary { padding: 14px 12px; font-size: 1.05rem; letter-spacing: 0.06em; }
     }
   </style>
   <!-- Meta Pixel Code -->
@@ -1020,22 +1071,35 @@
 
     <div class="overline-pill">6-Week Program &middot; $37 One-Time</div>
 
-    <h1 class="hero-headline" id="hero-headline" aria-label="Stop Tripping. Start Flying. Master Double Unders.">
+    <h1 class="hero-headline" id="hero-headline" aria-label="From tripping on singles to 353 unbroken double unders.">
       <!-- populated by JS -->
     </h1>
 
-    <img src="DU Course Product MockUp-2.png" alt="6-Week Double Under Fix program preview" style="width:100%;max-width:540px;margin:18px auto;display:block;">
+    <img src="du-course-mockup.webp" width="1080" height="606" alt="6-Week Double Under Fix program preview" style="height:auto;width:100%;max-width:540px;margin:18px auto;display:block;">
 
     <div class="hero-cta-wrap">
-      <p class="hero-sub">
-        The exact 5-step system that took Spencer from <strong>constantly tripping</strong> to <strong>353 unbroken reps</strong>&nbsp;&mdash;
-        now packaged into a complete step-by-step program you can go through at your own pace.
-      </p>
-
       <a href="/checkout" class="btn-primary">
         <svg width="36" height="36" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" fill="#FFFFFF"/><path d="M9 15L15 9M15 9H10M15 9V14" stroke="#111111" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>
-        Yes! Fix My Double Unders [$37]
+        Fix My Double Unders [$37]
       </a>
+
+      <div class="hero-proof">
+        <p>&ldquo;Lesson 1 took me from <strong>2 to 12 double unders in 1 day.</strong>&rdquo; Steve</p>
+        <p class="hero-guarantee">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="M9 12l2 2 4-4"/></svg>
+          7-Day Money-Back Guarantee
+        </p>
+      </div>
+
+      <figure class="hero-story">
+        <span class="story-quote" aria-hidden="true">&ldquo;</span>
+        <blockquote>
+          <p class="story-lead">I struggled with single unders for years.</p>
+          <p class="story-rest">Then I hit <strong>353 unbroken double unders</strong> with my $24 rope, without hours of practice or endless drills.</p>
+        </blockquote>
+        <figcaption><strong>Spencer</strong><span>Creator of the 6-Week Double Under Fix</span></figcaption>
+        <p class="story-tail">The 6-Week Double Under Fix is the exact system I used, step by step.</p>
+      </figure>
 
       <div class="hero-video-wrap">
         <iframe src="https://player.vimeo.com/video/1215527865?h=4c32b094ba&autoplay=1&muted=1&playsinline=1&title=0&byline=0&portrait=0" allow="autoplay; fullscreen; picture-in-picture; clipboard-write; encrypted-media; web-share" allowfullscreen title="DU Fix Ad"></iframe>
@@ -1228,10 +1292,10 @@
         <div style="margin-top: 36px; padding: 32px 28px; background: #f7f7f7; border-radius: 10px; border: 1px solid rgba(0,0,0,0.07);">
           <p style="font-size:0.78rem; letter-spacing:0.2em; text-transform:uppercase; color:#999; margin-bottom:14px;">Student Result</p>
           <blockquote style="font-size:1.05rem; line-height:1.7; color:#222; margin-bottom:16px; font-style:italic;">
-            &ldquo;Lesson 1 alone took me from 2 double unders to 12 in a single day. I couldn&rsquo;t believe one session could make that much difference.&rdquo;
+            &ldquo;With just 3 weeks, I went from a few double-unders to 20 unbroken ones. If you are serious about mastering double-unders, this course is the solution.&rdquo;
           </blockquote>
-          <p style="font-family:'Barlow Condensed',sans-serif; font-weight:700; font-size:0.9rem; letter-spacing:0.1em; text-transform:uppercase; color:#111;">Steve</p>
-          <p style="font-size:0.78rem; color:var(--orange); font-weight:600; text-transform:uppercase; letter-spacing:0.06em;">2 &rarr; 12 reps in one session</p>
+          <p style="font-family:'Barlow Condensed',sans-serif; font-weight:700; font-size:0.9rem; letter-spacing:0.1em; text-transform:uppercase; color:#111;">Carlos</p>
+          <p style="font-size:0.78rem; color:var(--orange); font-weight:600; text-transform:uppercase; letter-spacing:0.06em;">20 unbroken in 3 weeks</p>
         </div>
       </div>
     </div>
@@ -1328,7 +1392,7 @@
         <a href="/checkout" class="btn-primary" style="font-size:1.4rem; padding:22px 48px;">
           I Want to Fix My Double Unders!
         </a>
-        <p class="guarantee-note">Secure checkout via Circle &bull; Instant access after purchase</p>
+        <p class="guarantee-note"><strong>7-Day Money-Back Guarantee</strong> &bull; Secure checkout &bull; Instant access</p>
       </div>
     </div>
   </div>
@@ -1383,7 +1447,7 @@
     <a href="/checkout" class="btn-primary" style="font-size:1.5rem; padding:24px 56px;">
       Fix My Double Unders Now [$37]
     </a>
-    <p class="guarantee">One-time payment &bull; Secure checkout &bull; <strong>Instant access after purchase</strong></p>
+    <p class="guarantee"><strong>7-Day Money-Back Guarantee</strong> &bull; Secure checkout &bull; Instant access</p>
   </div>
 </section>
 
@@ -1466,6 +1530,11 @@
   <p>&copy; 2026 WOD BOD METHOD. All rights reserved. &bull; <a href="https://www.wodbodmethod.com/privacy-policy" target="_blank">Privacy Policy</a> &bull; <a href="/terms">Terms</a></p>
 </footer>
 
+<!-- STICKY BUY BUTTON: phones only, shown when no other buy button is on screen -->
+<div class="sticky-cta" id="sticky-cta">
+  <a href="/checkout">Fix My Double Unders [$37]</a>
+</div>
+
 <!-- ════════════════════════════════════════
      JAVASCRIPT
 ════════════════════════════════════════ -->
@@ -1482,6 +1551,17 @@
   window.addEventListener('scroll', () => {
     nav.classList.toggle('scrolled', window.scrollY > 40);
   }, { passive: true });
+
+  // ── STICKY BUY BUTTON ──
+  (function() {
+    const bar = document.getElementById('sticky-cta');
+    const onScreen = new Set();
+    const ctaObserver = new IntersectionObserver((entries) => {
+      entries.forEach(e => e.isIntersecting ? onScreen.add(e.target) : onScreen.delete(e.target));
+      bar.classList.toggle('show', onScreen.size === 0);
+    });
+    document.querySelectorAll('.btn-primary').forEach(b => ctaObserver.observe(b));
+  })();
 
   // ── HERO CANVAS PARTICLES ──
   (function() {
@@ -1537,13 +1617,15 @@
 
   // ── HERO HEADLINE WORD-BY-WORD ──
   const headlineWords = [
-    { text: 'Stop', highlight: false },
-    { text: 'Tripping.', highlight: false },
-    { text: 'Start', highlight: false },
-    { text: 'Flying.', highlight: true },
-    { text: 'Master', highlight: false },
+    { text: 'From', highlight: false },
+    { text: 'Tripping', highlight: false },
+    { text: 'on', highlight: false },
+    { text: 'Singles', highlight: false },
+    { text: 'to', highlight: false },
+    { text: '353', highlight: true },
+    { text: 'Unbroken', highlight: true },
     { text: 'Double', highlight: false },
-    { text: 'Unders.', highlight: true },
+    { text: 'Unders.', highlight: false },
   ];
   const headline = document.getElementById('hero-headline');
   headlineWords.forEach((w, i) => {

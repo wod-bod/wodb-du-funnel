@@ -488,7 +488,7 @@ app.use(express.json());
 const PUBLIC_FILES = new Set([
   'index.html', 'index-v2.html', 'checkout.html', 'upsell-1.html', 'upsell-2.html',
   'downsell.html', 'thank-you.html', 'subscription-portal.html', 'terms.html',
-  '6 wk DU Fix.png', 'DU Course Product MockUp-2.png',
+  '6 wk DU Fix.png', 'DU Course Product MockUp-2.png', 'du-course-mockup.webp',
 ]);
 app.get('/', (_req, res) => res.sendFile(path.join(__dirname, 'index.html')));
 app.get('/:file', (req, res, next) => {
