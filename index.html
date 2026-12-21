@@ -165,11 +165,26 @@
     }
     .hero-headline .word.visible { opacity: 1; transform: translateY(0) rotateX(0deg); }
 
-    .hero-sub {
-      font-size: 1.2rem; line-height: 1.7; color: rgba(255,255,255,0.6);
-      max-width: 600px; margin: 0 auto 48px;
-      opacity: 0; transform: translateY(24px);
-      animation: sub-in 0.6s 0.2s ease forwards;
+    .hero-story {
+      max-width: 620px; margin: 52px auto 44px; padding: 28px 24px; text-align: left;
+      background: #161616; border: 1px solid rgba(255,255,255,0.12); border-radius: 12px;
+    }
+    .story-quote {
+      display: block; height: 40px; font-family: 'Barlow Condensed', sans-serif;
+      font-weight: 900; font-size: 5rem; line-height: 0.8; color: var(--orange);
+    }
+    .story-lead {
+      font-family: 'Barlow Condensed', sans-serif; font-weight: 800; font-size: 1.7rem;
+      line-height: 1.08; letter-spacing: 0.02em; text-transform: uppercase; text-wrap: balance;
+    }
+    .story-rest { margin-top: 12px; font-size: 1.05rem; line-height: 1.6; color: rgba(255,255,255,0.8); }
+    .story-rest strong { color: var(--white); }
+    .hero-story figcaption { margin-top: 18px; font-size: 0.9rem; }
+    .hero-story figcaption strong { display: block; font-size: 1rem; }
+    .hero-story figcaption span { color: rgba(255,255,255,0.6); }
+    .story-tail {
+      margin-top: 20px; padding-top: 18px; border-top: 1px solid rgba(255,255,255,0.12);
+      font-size: 1rem; line-height: 1.6; color: rgba(255,255,255,0.7);
     }
     @keyframes sub-in { to { opacity: 1; transform: translateY(0); } }
 
@@ -964,11 +979,11 @@
       .hero-content > .hero-headline { order: 2; margin-bottom: 18px; }
       .hero-content > img            { order: 3; margin: 0 auto 16px !important; max-width: 340px !important; }
       .hero-content > .hero-cta-wrap { order: 4; width: 100%; }
-      /* Inside the CTA block, the button leads and the subhead follows it */
+      /* Inside the CTA block: button, proof, story card, video */
       .hero-cta-wrap { display: flex; flex-direction: column; }
       .hero-cta-wrap > .btn-primary     { order: 1; }
       .hero-cta-wrap > .hero-proof      { order: 2; margin-top: 14px; }
-      .hero-cta-wrap > .hero-sub        { order: 3; margin: 22px 0 0; }
+      .hero-cta-wrap > .hero-story      { order: 3; }
       .hero-cta-wrap > .hero-video-wrap { order: 4; }
       .hero-cta-wrap > .social-proof    { order: 5; }
       #problem, #comparison, #story, #stats, #included, #testimonials, #bonus, #final-cta, #faq { padding-left: 20px; padding-right: 20px; }
@@ -989,7 +1004,6 @@
     }
     @media (max-width: 480px) {
       .btn-primary { padding: 16px 22px; font-size: 1.1rem; }
-      .hero-sub { font-size: 1rem; }
       .price-num { font-size: 4.5rem; }
     }
     @media (max-width: 380px) {
@@ -1064,11 +1078,6 @@
     <img src="du-course-mockup.webp" width="1080" height="606" alt="6-Week Double Under Fix program preview" style="height:auto;width:100%;max-width:540px;margin:18px auto;display:block;">
 
     <div class="hero-cta-wrap">
-      <p class="hero-sub">
-        I struggled with single unders for years. Then I hit <strong>353 unbroken double unders</strong> with my $24 rope, without hours of practice or endless drills.
-        The 6-Week Double Under Fix is the exact system I used, step by step.
-      </p>
-
       <a href="/checkout" class="btn-primary">
         <svg width="36" height="36" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" fill="#FFFFFF"/><path d="M9 15L15 9M15 9H10M15 9V14" stroke="#111111" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>
         Fix My Double Unders [$37]
@@ -1081,6 +1090,16 @@
           7-Day Money-Back Guarantee
         </p>
       </div>
+
+      <figure class="hero-story">
+        <span class="story-quote" aria-hidden="true">&ldquo;</span>
+        <blockquote>
+          <p class="story-lead">I struggled with single unders for years.</p>
+          <p class="story-rest">Then I hit <strong>353 unbroken double unders</strong> with my $24 rope, without hours of practice or endless drills.</p>
+        </blockquote>
+        <figcaption><strong>Spencer</strong><span>Creator of the 6-Week Double Under Fix</span></figcaption>
+        <p class="story-tail">The 6-Week Double Under Fix is the exact system I used, step by step.</p>
+      </figure>
 
       <div class="hero-video-wrap">
         <iframe src="https://player.vimeo.com/video/1215527865?h=4c32b094ba&autoplay=1&muted=1&playsinline=1&title=0&byline=0&portrait=0" allow="autoplay; fullscreen; picture-in-picture; clipboard-write; encrypted-media; web-share" allowfullscreen title="DU Fix Ad"></iframe>
